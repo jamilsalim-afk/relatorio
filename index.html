@@ -1,0 +1,2050 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Horários · SAGA · IFRO Campus Cacoal</title>
+<meta name="description" content="Horários de aula, sábados letivos, turmas, professores e relatórios do IFRO Campus Cacoal.">
+<meta name="theme-color" content="#12372a">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+
+<!-- Tema e preferências de acessibilidade aplicados antes de desenhar a página (evita piscar) -->
+<script>
+(function(){
+  try{
+    var r = document.documentElement;
+    var t = localStorage.getItem("tema");
+    if (t === "dark" || (!t && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches)) r.setAttribute("data-theme","dark");
+    var a = JSON.parse(localStorage.getItem("saga-acessibilidade") || "{}");
+    if (a.escala) r.style.setProperty("--a11y-escala", a.escala);
+    if (a.contraste) r.setAttribute("data-contraste","alto");
+    if (a.espacamento) r.setAttribute("data-espacamento","amplo");
+    if (a.movimento) r.setAttribute("data-movimento","reduzido");
+  }catch(e){}
+})();
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700;800&display=swap" rel="stylesheet">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-marca" viewBox="0 0 24 24"><path d="M12 21v-8" /><path d="M12 13c0-4 3-7 8-7 0 4-3 7-8 7Z" /><path d="M12 15c0-3.5-2.5-6-7-6 0 3.5 2.5 6 7 6Z" /><path d="M7 21h10" /></symbol>
+  <symbol id="i-horarios" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M8 13h3M13 13h3M8 17h3"/></symbol>
+  <symbol id="i-sabados" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="m9 15 2 2 4-4"/></symbol>
+  <symbol id="i-professores" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+  <symbol id="i-turmas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.2.6 3.5 2.8 3.5 6"/></symbol>
+  <symbol id="i-laboratorios" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-estatisticas" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-relatorios" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-atualizar" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-lua" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-acessibilidade" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M4 8.5c2.6.8 5.3 1.2 8 1.2s5.4-.4 8-1.2"/><path d="M12 9.7V14l-3 7M12 14l3 7"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+  <symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-solicitar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></symbol>
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+</svg>
+
+<a class="pular-link" href="#conteudo">Pular para o conteúdo</a>
+
+<div id="avisoLeitor" class="sr-only" role="status" aria-live="polite"></div>
+
+<div class="app-container">
+
+<!-- ================= HEADER ================= -->
+<header class="header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-marca" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-marca"/></svg>
+      </div>
+      <div class="brand-texto">
+        <div class="brand-title"><span class="brand-nome">SAGA</span> <span class="brand-local">IFRO <span class="brand-campus">Campus </span>Cacoal</span></div>
+        <div class="brand-subtitle">Sistema Autônomo de Gestão Acadêmica</div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <!-- 🔥 NOVO: seletor de ano — carregado antes de tudo, define qual conjunto
+           de planilhas (Integrado/Superior/Professores) o sistema vai buscar.
+           As <option> são preenchidas dinamicamente pelo base.js (montarSelectDeAnos),
+           a partir dos anos cadastrados na planilha mestra. -->
+      <label class="ano-campo" for="selectAno">
+        <span class="ano-campo-rotulo">Ano letivo</span>
+        <select id="selectAno" class="ano-select" onchange="trocarAno()"></select>
+      </label>
+      <div class="usuario-area">
+        <button id="btnEntrar" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menuUsuario">
+          <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cadeado"/></svg><span class="icon-btn-texto">Entrar</span>
+        </button>
+        <div id="menuUsuario" class="menu-usuario" hidden>
+          <p class="menu-usuario-quem"><strong id="menuUsuarioNome"></strong><span id="menuUsuarioPerfil"></span></p>
+          <button type="button" data-menu="solicitacoes"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-solicitar"/></svg> Minhas solicitações</button>
+          <button type="button" data-menu="senha"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-cadeado"/></svg> Trocar senha</button>
+          <button type="button" data-menu="sair"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg> Sair</button>
+        </div>
+      </div>
+      <button id="btnAcessibilidade" class="icon-btn" type="button" aria-haspopup="dialog" aria-controls="painelAcessibilidade">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-acessibilidade"/></svg><span class="icon-btn-texto">Acessibilidade</span>
+      </button>
+      <button id="btnTema" class="icon-btn theme-btn" type="button" aria-pressed="false" aria-label="Tema escuro">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-lua"/></svg>
+      </button>
+      <button id="btnAtualizar" class="icon-btn" type="button" onclick="atualizarTudo()" aria-label="Atualizar dados das planilhas">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-atualizar"/></svg><span class="icon-btn-texto">Atualizar</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ================= NAV ================= -->
+<nav class="tabs" aria-label="Seções do sistema" id="menuPrincipal">
+  <div role="tablist" aria-label="Seções" style="display:contents">
+  <button class="tab active" id="aba-horarios" type="button" role="tab" aria-selected="true" aria-controls="horarios" tabindex="0" onclick="abrirAba('horarios',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-horarios"/></svg><span>Horários</span></button>
+  <button class="tab" id="aba-professores" data-restrito hidden type="button" role="tab" aria-selected="false" aria-controls="professores" tabindex="-1" onclick="abrirAba('professores',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-professores"/></svg><span>Professores</span></button>
+  <button class="tab" id="aba-turmas" type="button" role="tab" aria-selected="false" aria-controls="turmas" tabindex="-1" onclick="abrirAba('turmas',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-turmas"/></svg><span>Turmas</span></button>
+  <button class="tab" id="aba-laboratorios" type="button" role="tab" aria-selected="false" aria-controls="laboratorios" tabindex="-1" onclick="abrirAba('laboratorios',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-laboratorios"/></svg><span>Laboratórios</span></button>
+  <button class="tab" id="aba-estatisticas" type="button" role="tab" aria-selected="false" aria-controls="estatisticas" tabindex="-1" onclick="abrirAba('estatisticas',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-estatisticas"/></svg><span>Estatísticas</span></button>
+  <button class="tab" id="aba-relatorios" data-restrito hidden type="button" role="tab" aria-selected="false" aria-controls="relatorios" tabindex="-1" onclick="abrirAba('relatorios',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-relatorios"/></svg><span>Relatórios</span></button>
+  <button class="tab" id="aba-dashboard" type="button" role="tab" aria-selected="false" aria-controls="dashboard" tabindex="-1" onclick="abrirAba('dashboard',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-dashboard"/></svg><span>Dashboard</span></button>
+  <button class="tab" id="aba-informacoes" type="button" role="tab" aria-selected="false" aria-controls="informacoes" tabindex="-1" onclick="abrirAba('informacoes',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><span>Informações</span></button>
+  <button class="tab" id="aba-solicitacoes" data-restrito hidden type="button" role="tab" aria-selected="false" aria-controls="solicitacoes" tabindex="-1" onclick="abrirAba('solicitacoes',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-solicitar"/></svg><span>Solicitações</span><span class="selo" hidden></span></button>
+  </div>
+</nav>
+
+<!-- ================= CONTENT ================= -->
+<main class="content" id="conteudo" tabindex="-1">
+
+<!-- DASHBOARD -->
+<section id="dashboard" class="tab-content" role="tabpanel" aria-labelledby="aba-dashboard" tabindex="-1">
+  <div id="dashboardContent"></div>
+</section>
+
+<!-- HORÁRIOS -->
+<section id="horarios" class="tab-content active" role="tabpanel" aria-labelledby="aba-horarios" tabindex="-1">
+
+  <div class="pagina-topo">
+    <h1 class="pagina-titulo">Horários da semana</h1>
+    <p class="pagina-descricao">Todas as turmas, dia a dia. Busque um professor ou uma disciplina para destacar as aulas, ou veja apenas os sábados letivos.</p>
+  </div>
+
+  <div class="header-sticky">
+    <div class="controls-card">
+
+      <label class="campo" for="selectModalidade">
+        <span class="campo-rotulo">Modalidade</span>
+        <select id="selectModalidade" onchange="trocarModalidade()">
+          <option value="INTEGRADO">Cursos integrados</option>
+          <option value="SUPERIOR">Cursos superiores</option>
+        </select>
+      </label>
+
+      <label class="campo" for="selectSemana">
+        <span class="campo-rotulo">Semana</span>
+        <select id="selectSemana" onchange="trocarSemana()"></select>
+      </label>
+
+      <label class="campo" for="semestreSabados" id="campoSemestreSabados" hidden>
+        <span class="campo-rotulo">Semestre</span>
+        <select id="semestreSabados" onchange="renderizarTabela()">
+          <option value="1">1º semestre</option>
+          <option value="2">2º semestre</option>
+        </select>
+      </label>
+
+      <label class="campo campo-largo" for="searchProf">
+        <span class="campo-rotulo">Buscar</span>
+        <input type="search" id="searchProf"
+          class="search-box"
+          placeholder="Professor ou disciplina"
+          autocomplete="off"
+          onkeyup="filtrarProfessor()">
+      </label>
+
+      <label class="campo-check" for="apenasSabados">
+        <input type="checkbox" id="apenasSabados" onchange="alternarApenasSabados()">
+        <span>Ver sábados</span>
+      </label>
+
+      <label class="campo-check" for="apenasVagas">
+        <input type="checkbox" id="apenasVagas" onchange="alternarApenasVagas()">
+        <span>Ver aulas vagas</span>
+      </label>
+
+      <button class="btn-pdf" type="button" onclick="exportarPDF()">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+      </button>
+
+    </div>
+  </div>
+
+  <div class="week-container">
+
+    <div id="alertaSemanaEspecial"></div>
+    <div id="botoesRelatorio"></div>
+
+    <div id="painelAlteracoes" class="painel-alerta" role="region" aria-label="Alterações detectadas">
+      <div class="painel-header">
+        <strong>⚠️ Alterações Detectadas</strong>
+        <button type="button" onclick="fecharPainel()" aria-label="Fechar aviso"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button>
+      </div>
+
+      <pre id="conteudoAlteracoes"></pre>
+
+      <button type="button" onclick="copiarAlteracoes()"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-copiar"/></svg> Copiar texto</button>
+    </div>
+
+    <div class="table-responsive" id="tabelaHorario"></div>
+
+  </div>
+
+</section>
+
+
+
+<!-- PROFESSORES -->
+<section id="professores" class="tab-content" role="tabpanel" aria-labelledby="aba-professores" tabindex="-1">
+
+  <div class="pagina-topo">
+    <h1 class="pagina-titulo">Professores</h1>
+    <p class="pagina-descricao">A semana de aulas de cada professor.</p>
+  </div>
+
+  <div class="header-sticky">
+    <div class="controls-card">
+
+      <label class="campo campo-largo" for="selectProfessor">
+        <span class="campo-rotulo">Professor</span>
+        <select id="selectProfessor" onchange="renderProfessor()"></select>
+      </label>
+
+      <label class="campo" for="selectSemanaProfessor">
+        <span class="campo-rotulo">Semana</span>
+        <select id="selectSemanaProfessor" onchange="renderProfessor()"></select>
+      </label>
+
+      <button class="btn-pdf" type="button" onclick="exportarFichaProfessorPDF()">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+      </button>
+
+    </div>
+  </div>
+
+  <div class="week-container">
+    <div class="table-responsive" id="tabelaProfessor"></div>
+  </div>
+
+</section>
+
+<!-- TURMAS -->
+<section id="turmas" class="tab-content" role="tabpanel" aria-labelledby="aba-turmas" tabindex="-1">
+
+  <div class="pagina-topo">
+    <h1 class="pagina-titulo">Turmas</h1>
+    <p class="pagina-descricao">Escolha sua turma e veja as aulas da semana.</p>
+  </div>
+
+  <div class="header-sticky">
+    <div class="controls-card">
+      <label class="campo campo-largo" for="selectTurma">
+        <span class="campo-rotulo">Turma</span>
+        <select id="selectTurma" onchange="renderTurma()"></select>
+      </label>
+      <label class="campo" for="selectSemanaTurma">
+        <span class="campo-rotulo">Semana</span>
+        <select id="selectSemanaTurma" onchange="renderTurma()"></select>
+      </label>
+      <button class="btn-secundario btn-compartilhar" type="button" onclick="abrirCompartilharTurma()">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-copiar"/></svg><span>Link e QR Code</span>
+      </button>
+      <button class="btn-pdf" type="button" onclick="exportarFichaTurmaPDF()">
+        <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+      </button>
+
+    </div>
+  </div>
+
+  <div class="week-container">
+    <div class="table-responsive" id="tabelaTurma"></div>
+  </div>
+
+</section>
+
+<!-- LABORATÓRIOS -->
+<section id="laboratorios" class="tab-content" role="tabpanel" aria-labelledby="aba-laboratorios" tabindex="-1">
+
+    <div class="pagina-topo">
+        <h1 class="pagina-titulo">Laboratórios</h1>
+        <p class="pagina-descricao">Ocupação semanal de cada laboratório, com horários livres e conflitos.</p>
+    </div>
+
+    <div class="header-sticky">
+
+        <div class="controls-card">
+
+            <label class="campo campo-largo" for="selectLaboratorio">
+                <span class="campo-rotulo">Laboratório</span>
+                <select
+                    id="selectLaboratorio"
+                    onchange="trocarLaboratorio()">
+
+                    <option value="">
+                        Selecione um laboratório
+                    </option>
+
+                    <option value="TODOS">
+                        Visão geral (todos os laboratórios)
+                    </option>
+
+                </select>
+            </label>
+
+            <label class="campo" for="selectSemanaLaboratorio">
+                <span class="campo-rotulo">Semana</span>
+                <select
+                    id="selectSemanaLaboratorio"
+                    onchange="renderLaboratorio()">
+                </select>
+            </label>
+
+            <button
+                class="btn-pdf"
+                type="button"
+                onclick="exportarLaboratorioPDF()">
+                <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+            </button>
+
+        </div>
+
+    </div>
+
+    <div class="week-container">
+
+        <div
+            class="table-responsive"
+            id="tabelaLaboratorio">
+
+            <div class="relatorio-placeholder">
+                Selecione um laboratório para ver a ocupação da semana.
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+<!-- ESTATISTICAS -->
+<section id="estatisticas" class="tab-content" role="tabpanel" aria-labelledby="aba-estatisticas" tabindex="-1">
+<div class="estatistica-header">
+    <h1>Disciplinas, professores e turmas</h1>
+    <p>
+        Quem ministra cada disciplina, em qual turma e em que período.
+    </p>
+</div>
+<div class="estatistica-cards">
+    <div class="estat-card">
+        <span id="estatTotalDisciplinas">0</span>
+        <small>Disciplinas</small>
+    </div>
+    <div class="estat-card">
+        <span id="estatTotalProfessores">0</span>
+        <small>Professores</small>
+    </div>
+
+    <div class="estat-card">
+        <span id="estatTotalTurmas">0</span>
+        <small>Turmas</small>
+    </div>
+
+    <div class="estat-card">
+        <span id="estatTotalRegistros">0</span>
+        <small>Registros</small>
+    </div>
+
+</div>
+
+<div class="header-sticky">
+    <div class="controls-card">
+        <label class="campo" for="selectModalidadeEstatistica">
+        <span class="campo-rotulo">Modalidade</span>
+        <select
+            id="selectModalidadeEstatistica"
+            onchange="atualizarRelatorio()">
+            <option value="">
+                Selecione a modalidade
+            </option>
+            <option value="TODOS">
+                INTEGRADO + SUPERIOR
+            </option>
+            <option value="INTEGRADO">
+                SOMENTE INTEGRADO
+            </option>
+            <option value="SUPERIOR">
+                SOMENTE SUPERIOR
+            </option>
+
+        </select>
+        </label>
+
+        <label class="campo campo-largo" for="inputBuscaEstatistica">
+        <span class="campo-rotulo">Buscar</span>
+        <input
+            type="search"
+            id="inputBuscaEstatistica"
+            class="search-box"
+            placeholder="Disciplina, professor ou turma"
+            autocomplete="off"
+            oninput="atualizarRelatorio()">
+        </label>
+
+        <button
+            type="button"
+            onclick="exportarRelatorioPDF()"
+            class="btn-pdf">
+            <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+        </button>
+    </div>
+</div>
+
+<div class="week-container">
+    <div class="table-responsive">
+        <table id="tabelaRelatorioEstatistica">
+<caption class="sr-only">Disciplinas com professor, turma, semestre e período</caption>
+<thead>
+    <tr>
+        <th>Disciplina</th>
+        <th>Professor</th>
+        <th>Turma</th>
+        <th>Semestre</th>
+        <th>Período</th>
+    </tr>
+</thead>
+<tbody id="tabelaEstatistica"></tbody>
+</table>
+      </div>
+</div>
+</section>
+
+<!-- RELATÓRIOS -->
+<section id="relatorios" class="tab-content" role="tabpanel" aria-labelledby="aba-relatorios" tabindex="-1">
+
+<div class="estatistica-header">
+  <h1>Relatórios acadêmicos</h1>
+  <p>
+    Relatórios por disciplina, turma e professor, carga horária semanal (RAD), carga horária oficial, ranking de aulas e aulas diárias.
+  </p>
+</div>
+
+<div class="header-sticky">
+
+  <div class="controls-card">
+
+    <select id="selectTipoRelatorio" aria-label="Tipo de relatório"
+        onchange="inicializarRelatorio()">
+  <option value="">Selecione o tipo de relatório</option>
+  <option value="disciplina">Disciplina</option>
+  <option value="turma">Turma</option>
+  <option value="professor">Professor</option>
+</select>
+
+<select id="selectTurmaRelatorio" aria-label="Turma"
+        onchange="carregarDisciplinas()"
+        style="display:none">
+</select>
+
+<select id="selectDisciplinaRelatorio" aria-label="Disciplina"
+        onchange="gerarRelatorio()"
+        style="display:none">
+</select>
+
+<select id="selectProfessorRelatorio" aria-label="Professor"
+        onchange="gerarRelatorio()"
+        style="display:none">
+</select>
+
+<button
+      class="btn-pdf"
+      type="button"
+      onclick="exportarRelatorioAcademicoPDF()">
+      <svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span class="btn-pdf-texto">Baixar PDF</span>
+    </button>
+
+  </div>
+
+</div>
+
+<div class="week-container">
+
+  <div id="relatorioPlaceholder"
+       class="relatorio-placeholder" role="status">
+  </div>
+
+  <div
+    id="relatorioContainer"
+    style="display:none">
+
+    <div class="table-responsive">
+
+      <table id="tabelaResumoRelatorio">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+
+    </div>
+
+    <br>
+
+    <div class="table-responsive">
+
+      <table id="tabelaDetalhadaRelatorio">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+
+    </div>
+
+    <div id="referenciasRelatorio"></div>
+
+  </div>
+
+</div>
+
+</section>
+
+<!-- SOLICITAÇÕES (área restrita) -->
+<section id="informacoes" class="tab-content" role="tabpanel" aria-labelledby="aba-informacoes" tabindex="-1">
+  <div class="pagina-topo">
+    <h1 class="pagina-titulo">Informações gerais</h1>
+    <p class="pagina-descricao">Estrutura, contatos e calendário acadêmico do ano letivo.</p>
+  </div>
+  <div id="informacoesConteudo"></div>
+</section>
+
+<section id="solicitacoes" class="tab-content" role="tabpanel" aria-labelledby="aba-solicitacoes" tabindex="-1">
+
+  <div class="pagina-topo">
+    <h1 class="pagina-titulo">Solicitações de aula vaga</h1>
+    <p class="pagina-descricao">Olá, <strong id="solNomeProfessor"></strong>. Escolha um horário vago para ministrar aula. O DAPE recebe o pedido por e-mail e a resposta aparece aqui.</p>
+  </div>
+
+  <div class="week-container sol-grade">
+
+    <form id="formSolicitar" class="controls-card sol-form" novalidate>
+      <h2 class="sol-titulo">Nova solicitação</h2>
+
+      <label class="campo campo-inteiro" for="solTurma">
+        <span class="campo-rotulo">1. Turma</span>
+        <select id="solTurma"><option value="">Escolha a turma</option></select>
+      </label>
+
+      <label class="campo campo-inteiro" for="solHorario">
+        <span class="campo-rotulo">2. Aula vaga (início)</span>
+        <select id="solHorario" aria-describedby="solContagem" disabled><option value="">Escolha a turma primeiro</option></select>
+        <span class="campo-ajuda" id="solContagem"></span>
+      </label>
+
+      <label class="campo campo-inteiro" for="solQuantidade">
+        <span class="campo-rotulo">3. Quantas aulas seguidas</span>
+        <select id="solQuantidade" aria-describedby="solSequencia" disabled><option value="1">1 aula</option></select>
+        <span class="campo-ajuda" id="solSequencia" aria-live="polite"></span>
+      </label>
+
+      <label class="campo campo-inteiro" for="solDisciplina">
+        <span class="campo-rotulo">4. Disciplina que vai ministrar</span>
+        <select id="solDisciplina" aria-describedby="solDisciplinaAjuda"></select>
+        <span class="campo-ajuda" id="solDisciplinaAjuda"></span>
+      </label>
+
+      <label class="campo campo-inteiro" for="solDisciplinaOutra" id="campoDisciplinaOutra" hidden>
+        <span class="campo-rotulo">Nome da disciplina</span>
+        <input type="text" id="solDisciplinaOutra" class="campo-texto" maxlength="120" autocomplete="off">
+      </label>
+
+      <label class="campo campo-inteiro" for="solObservacao">
+        <span class="campo-rotulo">5. Observação (opcional)</span>
+        <textarea id="solObservacao" class="campo-texto" rows="2" maxlength="500" placeholder="Ex.: reposição da aula de 12/11, prova, atividade prática"></textarea>
+      </label>
+
+      <p id="solErro" class="msg-erro campo-inteiro" role="alert" hidden></p>
+
+      <button type="submit" id="solEnviar" class="btn-pdf campo-inteiro">Enviar solicitação</button>
+      <p class="campo-ajuda campo-inteiro">Aulas vagas de segunda a sexta (o sábado complementa a carga horária): Estudos individuais, Reserva ensino ou horário livre dentro do turno da turma. O intervalo não interrompe uma sequência; o fim do turno, sim. O DAPE decide cada aula separadamente.</p>
+    </form>
+
+    <div class="sol-listas">
+      <h2 class="sol-titulo">Minhas solicitações</h2>
+      <ul id="listaMinhas" class="sol-lista" aria-live="polite"></ul>
+
+      <div id="painelDape" hidden>
+        <h2 class="sol-titulo">Painel do DAPE</h2>
+        <div class="agenda-alternar sol-filtro" role="group" aria-label="Quais solicitações mostrar">
+          <button type="button" data-filtro-dape="pendentes" aria-pressed="true">Aguardando decisão</button>
+          <button type="button" data-filtro-dape="todas" aria-pressed="false">Todas</button>
+        </div>
+        <ul id="listaDape" class="sol-lista" aria-live="polite"></ul>
+      </div>
+    </div>
+
+  </div>
+
+</section>
+
+</main>
+
+<div id="abaLoader" class="aba-loader hidden" role="status" aria-live="polite">
+
+  <div class="aba-loader-text">
+    Carregando<span id="dots">.</span>
+  </div>
+
+</div>
+  
+<!-- ================= FOOTER ================= -->
+<footer class="ifro-footer">
+  <div class="ifro-footer-inner">
+    <div>
+      <strong>IFRO Campus Cacoal</strong><br>
+      BR 364, Km 228, Lote 2-A, Zona Rural
+    </div>
+    <div>
+      Telefone: <a href="tel:+556934432445">(69) 3443-2445</a><br>
+      E-mail: <a href="mailto:dape.cacoal@ifro.edu.br">dape.cacoal@ifro.edu.br</a>
+    </div>
+    <div>
+      Departamento de Apoio ao Ensino (DAPE)<br>
+      Desenvolvido por @JamilSalim
+    </div>
+  </div>
+</footer>
+
+</div>
+
+<!-- ================= PAINEL DE ACESSIBILIDADE ================= -->
+<dialog id="painelAcessibilidade" class="a11y-dialogo" aria-labelledby="a11yTitulo">
+  <div class="a11y-cabeca">
+    <h2 id="a11yTitulo">Acessibilidade</h2>
+    <button type="button" class="a11y-fechar" data-a11y="fechar" aria-label="Fechar painel de acessibilidade"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button>
+  </div>
+  <div class="a11y-corpo">
+
+    <div class="a11y-grupo" role="group" aria-labelledby="a11yTamanho">
+      <p class="a11y-grupo-titulo" id="a11yTamanho">Tamanho do texto</p>
+      <div class="a11y-segmentado">
+        <button type="button" data-escala="0.9" aria-pressed="false" aria-label="Texto menor">A−</button>
+        <button type="button" data-escala="1" aria-pressed="true" aria-label="Texto padrão">A</button>
+        <button type="button" data-escala="1.15" aria-pressed="false" aria-label="Texto maior">A+</button>
+        <button type="button" data-escala="1.3" aria-pressed="false" aria-label="Texto muito maior">A++</button>
+      </div>
+    </div>
+
+    <div class="a11y-grupo">
+      <p class="a11y-grupo-titulo">Leitura</p>
+      <button type="button" class="a11y-chave" role="switch" aria-checked="false" data-chave="contraste">
+        <span>Alto contraste<span class="chave-desc">Fundo preto, texto branco e destaques em amarelo</span></span>
+        <span class="interruptor" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="a11y-chave" role="switch" aria-checked="false" data-chave="espacamento">
+        <span>Espaçamento ampliado<span class="chave-desc">Mais espaço entre letras, palavras e linhas</span></span>
+        <span class="interruptor" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="a11y-chave" role="switch" aria-checked="false" data-chave="movimento">
+        <span>Reduzir animações<span class="chave-desc">Remove transições e efeitos de movimento</span></span>
+        <span class="interruptor" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    <div class="a11y-grupo">
+      <p class="a11y-grupo-titulo">Libras</p>
+      <p class="pagina-descricao" style="margin:0">Use o botão azul do VLibras, na lateral da tela, para traduzir o conteúdo para Libras.</p>
+    </div>
+
+    <div class="a11y-grupo">
+      <p class="a11y-grupo-titulo">Atalhos de teclado</p>
+      <ul class="a11y-atalhos">
+        <li><kbd>Alt</kbd> + <kbd>1</kbd> ir para o conteúdo</li>
+        <li><kbd>Alt</kbd> + <kbd>2</kbd> ir para o menu</li>
+        <li><kbd>Alt</kbd> + <kbd>3</kbd> abrir este painel</li>
+        <li><kbd>←</kbd> <kbd>→</kbd> trocar de seção no menu</li>
+      </ul>
+      <button type="button" class="a11y-redefinir" data-a11y="redefinir">Voltar ao padrão</button>
+    </div>
+
+  </div>
+</dialog>
+
+
+<!-- ================= LOGIN DA ÁREA RESTRITA ================= -->
+<dialog id="dialogoLogin" class="a11y-dialogo dialogo-login" aria-labelledby="loginTitulo">
+  <form id="formLogin" novalidate>
+    <div class="a11y-cabeca">
+      <h2 id="loginTitulo">Área restrita</h2>
+      <button type="button" class="a11y-fechar" data-fechar-dialogo="dialogoLogin" aria-label="Fechar"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button>
+    </div>
+    <div class="a11y-corpo">
+      <p class="pagina-descricao">Para professores e equipe do DAPE. Entre com seu SIAPE e sua senha.</p>
+      <label class="campo" for="loginSiape">
+        <span class="campo-rotulo">SIAPE</span>
+        <input type="text" id="loginSiape" class="campo-texto" inputmode="numeric" autocomplete="username" maxlength="12" required>
+      </label>
+      <label class="campo" for="loginSenha">
+        <span class="campo-rotulo">Senha</span>
+        <span class="campo-senha">
+          <input type="password" id="loginSenha" class="campo-texto" autocomplete="current-password" maxlength="64" required>
+          <button type="button" class="mostrar-senha" data-mostrar-senha="loginSenha" aria-pressed="false" aria-label="Mostrar senha">Mostrar</button>
+        </span>
+      </label>
+      <p id="loginErro" class="msg-erro" role="alert" hidden></p>
+      <button type="submit" class="btn-pdf botao-largo">Entrar</button>
+      <p class="campo-ajuda">Esqueceu a senha? Peça ao DAPE uma nova senha inicial.</p>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialogoSenha" class="a11y-dialogo dialogo-login" aria-labelledby="senhaTitulo">
+  <form id="formSenha" novalidate>
+    <div class="a11y-cabeca">
+      <h2 id="senhaTitulo">Trocar senha</h2>
+      <button type="button" id="senhaCancelar" class="a11y-fechar" data-fechar-dialogo="dialogoSenha" aria-label="Fechar"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button>
+    </div>
+    <div class="a11y-corpo">
+      <p id="senhaAvisoObrigatorio" class="aviso-info">Este é seu primeiro acesso. Por segurança, crie uma senha só sua antes de continuar.</p>
+      <label class="campo" for="senhaAtual">
+        <span class="campo-rotulo">Senha atual</span>
+        <input type="password" id="senhaAtual" class="campo-texto" autocomplete="current-password" maxlength="64" required>
+      </label>
+      <label class="campo" for="senhaNova">
+        <span class="campo-rotulo">Nova senha</span>
+        <span class="campo-senha">
+          <input type="password" id="senhaNova" class="campo-texto" autocomplete="new-password" maxlength="64" aria-describedby="senhaRegras" required>
+          <button type="button" class="mostrar-senha" data-mostrar-senha="senhaNova" aria-pressed="false" aria-label="Mostrar nova senha">Mostrar</button>
+        </span>
+        <span class="campo-ajuda" id="senhaRegras">Pelo menos 8 caracteres, com letras e números.</span>
+      </label>
+      <label class="campo" for="senhaConfirma">
+        <span class="campo-rotulo">Repita a nova senha</span>
+        <input type="password" id="senhaConfirma" class="campo-texto" autocomplete="new-password" maxlength="64" required>
+      </label>
+      <p id="senhaErro" class="msg-erro" role="alert" hidden></p>
+      <button type="submit" class="btn-pdf botao-largo">Salvar nova senha</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ================= VLIBRAS (tradução para Libras, gov.br) ================= -->
+<div vw class="enabled" id="vlibras-wrapper">
+  <div vw-access-button class="active"></div>
+  <div vw-plugin-wrapper>
+    <div class="vw-plugin-top-wrapper"></div>
+  </div>
+</div>
+<script src="https://vlibras.gov.br/app/vlibras-plugin.js" defer></script>
+<script>
+  window.addEventListener("load", function(){
+    try{ if (window.VLibras) new window.VLibras.Widget("https://vlibras.gov.br/app"); }catch(e){}
+  });
+</script>
+
+<script>
+
+function deveCompararDia(dataStr){
+
+  const [d,m,a] = dataStr.split('/');
+  const data = new Date(a, m-1, d);
+
+  const hoje = new Date();
+
+  // remove hora
+  hoje.setHours(0,0,0,0);
+  data.setHours(0,0,0,0);
+
+  // segunda-feira da semana atual
+  const segunda = new Date(hoje);
+  const diaSemana = segunda.getDay();
+  // domingo → semana seguinte (mesma regra de getSemanaAtual, core.js)
+  const ajuste = 1 - diaSemana;
+  segunda.setDate(segunda.getDate() + ajuste);
+  segunda.setHours(0,0,0,0);
+
+  // sábado da semana atual
+  const sabado = new Date(segunda);
+  sabado.setDate(sabado.getDate() + 5);
+  sabado.setHours(23,59,59,999);
+
+  // só compara dias da semana atual
+  if(data < segunda) return false;
+  if(data > sabado) return false;
+
+  // só compara de hoje para frente
+  if(data < hoje) return false;
+
+  return true;
+}
+
+  function semanaSelecionadaEhAtual(){
+
+  const semanaSelecionada =
+    document.getElementById('selectSemana').value;
+
+  return semanaSelecionada === getSemanaAtual();
+}
+
+  function isSemanaPassada(dataStr){
+  const [d,m,a] = dataStr.split('/');
+  const data = new Date(a, m-1, d);
+
+  const hoje = new Date();
+
+  // pega segunda-feira da semana atual
+  const dia = hoje.getDay();
+  const diff = hoje.getDate() - dia + 1;          // domingo → semana seguinte
+  const segundaAtual = new Date(hoje.setDate(diff));
+  segundaAtual.setHours(0, 0, 0, 0);
+
+  return data < segundaAtual;
+}
+
+function limparPainelAlteracoes(){
+  document.getElementById("conteudoAlteracoes").innerText = "";
+  document.getElementById("painelAlteracoes").style.display = "none";
+}
+  
+function trocarModalidade(){
+  window.trocouModalidade = true;
+
+  limparPainelAlteracoes(); // 🔥 ESSENCIAL
+
+  init();
+}
+
+  function trocarSemana(){
+  limparPainelAlteracoes(); // 🔥 ESSENCIAL
+  renderizarTabela();
+}
+
+function salvarSnapshotAtual() {
+
+  const sem = document.getElementById('selectSemana').value;
+  const mod = document.getElementById('selectModalidade').value;
+
+  if (!sem || !mod) {
+    console.warn("Snapshot não salvo: semana ou modalidade vazia.");
+    return;
+  }
+
+  if (!dadosGlobais || !dadosGlobais.length) {
+    console.warn("Snapshot não salvo: dados vazios.");
+    return;
+  }
+
+  const snapshot = {
+    tempo: new Date().toISOString(),
+    dados: JSON.parse(JSON.stringify(dadosGlobais))
+  };
+
+  localStorage.setItem(
+    `snapshot_${mod}_${sem}`,
+    JSON.stringify(snapshot)
+  );
+}
+
+function limparSnapshotsInvalidos() {
+
+  const semanaAtual = getSemanaAtual();
+
+  Object.keys(localStorage)
+    .filter(k => k.startsWith("snapshot_"))
+    .forEach(k => {
+
+      // remove snapshots sem semana
+      if (/^snapshot_[^_]+_$/.test(k)) {
+        localStorage.removeItem(k);
+        return;
+      }
+
+      // mantém apenas semana atual
+      if (
+        k.startsWith("snapshot_INTEGRADO_") ||
+        k.startsWith("snapshot_SUPERIOR_")
+      ) {
+
+        if (!k.endsWith(semanaAtual)) {
+          localStorage.removeItem(k);
+        }
+      }
+
+    });
+
+}
+  
+function obterSnapshotAntigo() {
+  const sem = document.getElementById('selectSemana').value;
+  const mod = document.getElementById('selectModalidade').value;
+
+  const data = localStorage.getItem(`snapshot_${mod}_${sem}`);
+  return data ? JSON.parse(data) : null;
+}
+
+function valorMudou(v1, v2){
+  const t1 = (v1 || "").trim();
+  const t2 = (v2 || "").trim();
+
+  if (t1 !== t2) return true;
+
+  const n1 = normalizarTexto(t1);
+  const n2 = normalizarTexto(t2);
+
+  return n1 !== n2;
+}
+  
+function verificarMudancaAoAbrir() {
+
+  if (!semanaSelecionadaEhAtual()) {
+    return;
+  }
+
+  const sem = document.getElementById('selectSemana').value;
+  const mod = document.getElementById('selectModalidade').value;
+
+  if (!sem || !mod) {
+    return;
+  }
+
+  const chave = `snapshot_${mod}_${sem}`;
+
+  const antigoRaw = localStorage.getItem(chave);
+
+  // PRIMEIRO ACESSO DA SEMANA
+  if (!antigoRaw) {
+
+    salvarSnapshotAtual();
+
+    document.getElementById("painelAlteracoes").style.display = "none";
+
+    return;
+  }
+
+  const antigo = JSON.parse(antigoRaw);
+  const novo = dadosGlobais;
+
+  const agrupado = {};
+  let ultimoDia = "";
+
+  for (let i = 1; i < novo.length; i++) {
+
+    if (novo[i][0]) ultimoDia = novo[i][0];
+
+    const diaAtual = ultimoDia;
+
+    if (!diaAtual) continue;
+    if (!deveCompararDia(diaAtual)) continue;
+
+    const horario = (novo[i][1] || "").trim();
+    const horarioNorm = normalizarTexto(horario);
+
+    if (
+      !horario ||
+      horarioNorm.includes("INTERVALO") ||
+      horarioNorm.includes("[+]") ||
+      horarioNorm.includes("*") ||
+      horarioNorm.includes("[R]")
+    ) continue;
+
+    for (let j = 2; j < novo[i].length; j++) {
+
+      const vNovo = (novo[i][j] || "").trim();
+      const vAntigo = (antigo.dados?.[i]?.[j] || "").trim();
+
+      if (!valorMudou(vNovo, vAntigo)) continue;
+
+      const turma = (dadosGlobais[0][j] || "").trim();
+
+      if (!turma) continue;
+
+      const chaveItem = `${diaAtual}__${turma}__${horario}`;
+
+      if (!agrupado[chaveItem]) {
+
+        agrupado[chaveItem] = {
+          dia: diaAtual,
+          turma,
+          horario,
+          alteracoes: []
+        };
+
+      }
+
+      agrupado[chaveItem].alteracoes.push({
+        antes: vAntigo || "(vazio)",
+        depois: vNovo || "(vazio)"
+      });
+
+    }
+
+  }
+
+  const listaFinal = Object.values(agrupado);
+
+  if (listaFinal.length > 0) {
+
+    mostrarAvisoAlteracoes(listaFinal);
+
+  } else {
+
+    document.getElementById("painelAlteracoes").style.display = "none";
+
+  }
+
+  salvarSnapshotAtual();
+
+}
+
+function mostrarMensagemPainel(titulo, texto){
+
+  const tituloPainel =
+    document.querySelector("#painelAlteracoes strong");
+
+  tituloPainel.innerText = titulo;
+
+  document.getElementById("conteudoAlteracoes").innerText = texto;
+
+  document.getElementById("painelAlteracoes").style.display = "block";
+}
+  
+function mostrarAvisoAlteracoes(lista) {
+
+  let texto = "⚠️ ALTERAÇÕES DE AULAS DETECTADAS:\n\n";
+
+  lista.forEach(item => {
+
+    texto += `📅 Dia: ${item.dia}\n`;
+    texto += `🏫 Turma: ${item.turma}\n`;
+    texto += `⏰ Horário: ${item.horario}\n`;
+
+    item.alteracoes.forEach(a => {
+      texto += `➡️ ${a.antes} → ${a.depois}\n`;
+    });
+
+    texto += "\n";
+  });
+
+  document.getElementById("conteudoAlteracoes").innerText = texto;
+  document.getElementById("painelAlteracoes").style.display = "block";
+}
+
+  function fecharPainel(){
+  document.getElementById("painelAlteracoes").style.display = "none";
+}
+
+function copiarAlteracoes(){
+  const texto = document.getElementById("conteudoAlteracoes").innerText;
+
+  navigator.clipboard.writeText(texto).then(()=>{
+    alert("Copiado!");
+  });
+}
+  
+/* 🔥 NOVA FUNÇÃO (BUSCA COM HIGHLIGHT) */
+function filtrarProfessor(){
+    renderizarTabela();
+}
+
+function getCursoInfo(t){
+t=t.toUpperCase();
+if(t.includes("AGROEC")) return {cl:"c-agroec",rgb:[232,245,233]};
+if(t.includes("AGROPEC")) return {cl:"c-agropec",rgb:[227,242,253]};
+if(t.includes("INFO")) return {cl:"c-info",rgb:[255,248,225]};
+if(t.includes("GEO")) return {cl:"c-geo",rgb:[243,229,245]};
+if(t.includes("MAT")) return {cl:"c-mat",rgb:[224,247,250]};
+if(t.includes("AGRONEG")) return {cl:"c-agroneg",rgb:[239,235,233]};
+if(t.includes("ZOO")) return {cl:"c-zoo",rgb:[252,228,236]};
+if(t.includes("AGRON")) return {cl:"c-agron",rgb:[241,248,233]};
+return cursoAutomatico(t);
+}
+
+// Curso que o SAGA ainda não conhece (outra instituição): nome tirado
+// da turma e cor estável escolhida numa paleta, para sempre diferenciar
+// os cursos (regra permanente do projeto).
+const PALETA_CURSOS_AUTO = [
+  { rgb:[237,231,246], forte:[94,53,177] },  { rgb:[255,236,179], forte:[150,90,0] },
+  { rgb:[220,237,200], forte:[51,105,30] },  { rgb:[255,224,230], forte:[173,20,87] },
+  { rgb:[207,232,252], forte:[13,71,161] },  { rgb:[255,224,204], forte:[191,54,12] },
+  { rgb:[215,242,238], forte:[0,105,92] },   { rgb:[236,236,236], forte:[69,90,100] }
+];
+function cursoAutomatico(t){
+  const nome = String(t||"").toUpperCase()
+    .replace(/\b\d+\s*(º|°|O)?\s*(SEMESTRE|SEM|ANO|PERIODO|PERÍODO|MÓDULO|MODULO)?\b/g," ")
+    .replace(/\b(SEMESTRE|ANO|TURMA)\b/g," ")
+    .replace(/(^|[\s\-])[A-Z](?=[\s\-]|$)/g," ")
+    .replace(/[\-_]+/g," ").replace(/\s+/g," ").trim() || String(t||"").toUpperCase();
+  let h=0; for(const ch of nome) h=(h*31+ch.charCodeAt(0))>>>0;
+  const cor = PALETA_CURSOS_AUTO[h % PALETA_CURSOS_AUTO.length];
+  return { cl:"", rgb:cor.rgb, forte:cor.forte, nome, auto:true };
+}
+
+function processarBaseModalidade(dados) {
+
+    const semanas = {};
+
+    const turmas =
+        dados[0]
+        .slice(2)
+        .filter(t => t);
+
+    let ultima = "";
+
+    for(let i = 1; i < dados.length; i++) {
+
+        let r = [...dados[i]];
+
+        if(r[0]) ultima = r[0];
+
+        r[0] = ultima;
+
+        if(!r[0]) continue;
+
+        const [d,m,a] = r[0].split('/');
+
+        const dt = new Date(a,m-1,d);
+
+        const seg = new Date(
+            dt.setDate(
+                dt.getDate() - dt.getDay() + 1
+            )
+        ).toLocaleDateString('pt-BR');
+
+        if(!semanas[seg])
+            semanas[seg] = { dias:{} };
+
+        if(!semanas[seg].dias[r[0]])
+            semanas[seg].dias[r[0]] = [];
+
+        semanas[seg].dias[r[0]].push(r);
+    }
+
+    return {
+        semanas,
+        turmas
+    };
+}
+  
+function getTurmasAtivasNaSemana(dias){
+    return turmasDaPlanilha.filter(t=>{
+        const idx = dadosGlobais[0].indexOf(t);
+        const turmaNorm = normalizarTexto(t);
+
+        return Object.values(dias).some(d => d.some(r => {
+
+            const v = (r[idx] || "").trim();
+
+            if (!v || v === "-") return false;
+            if (r[1].toUpperCase().includes("INTERVALO")) return false;
+
+            // 🔥 NOVO: ignora se a célula só tem o nome da própria turma
+            if (normalizarTexto(v) === turmaNorm) return false;
+
+            return true;
+
+        }));
+    });
+}
+  
+function normalizarDia(texto) {
+    if (!texto) return "";
+
+    const t = texto.toString().toUpperCase();
+
+    if (t.includes("SEG")) return "SEGUNDA";
+    if (t.includes("TER")) return "TERÇA";
+    if (t.includes("QUA")) return "QUARTA";
+    if (t.includes("QUI")) return "QUINTA";
+    if (t.includes("SEX")) return "SEXTA";
+    if (t.includes("SÁB") || t.includes("SAB")) return "SÁBADO";
+
+    return "";
+}
+
+function montarBaseGeral(integrado, superior) {
+
+    const base = [];
+
+    function normalizarPlanilha(dados, tipo) {
+
+        const header = dados[0];
+
+        for (let i = 1; i < dados.length; i++) {
+
+            const linha = dados[i];
+
+            if (!linha || !linha.length) continue;
+
+            const data = linha[0];
+            const horario = linha[1];
+
+            if (!data || !horario) continue;
+
+            for (let c = 2; c < linha.length; c++) {
+
+                const valor = linha[c];
+
+                if (!valor || valor.trim() === "") continue;
+
+                const turma = header[c];
+
+                const registro = {
+    data,
+    horario,
+    turma,
+    valor,
+    modalidade: tipo
+};
+
+           base.push(registro);
+
+// Alimenta o módulo de laboratórios
+adicionarRegistroLaboratorio(registro);
+            }
+        }
+    }
+
+    normalizarPlanilha(integrado, "INTEGRADO");
+    normalizarPlanilha(superior, "SUPERIOR");
+
+    BASE_GERAL = base;
+
+    montarIndiceProfessores();
+
+    console.log("BASE FINAL:", BASE_GERAL.length);
+}
+ 
+function obterInicioSemana(dataBR) {
+
+    const [d,m,a] =
+        dataBR.split("/");
+
+    const dt =
+        new Date(a,m-1,d);
+
+    const diaSemana =
+        dt.getDay();
+
+    const ajuste =
+        diaSemana === 0
+            ? -6
+            : 1 - diaSemana;
+
+    dt.setDate(
+        dt.getDate() + ajuste
+    );
+
+    return dt.toLocaleDateString("pt-BR");
+}
+
+const coresPDF = {
+    "reserva-ensino": [212, 237, 218], // verde claro
+    "pps": [11, 61, 145], // azul escuro (texto)
+    "estudos": [255, 229, 180], // laranja claro
+    "reuniao": [208, 235, 255], // azul claro
+    "caed": [255, 243, 205], // amarelo
+    "reposicao": [30, 126, 52], // verde escuro
+    "marcacao-extra": [224, 224, 224]
+};
+
+function coletarVagasDoDia(dia) {
+  const sem = document.getElementById('selectSemana').value;
+  const dias = semanasAgrupadas[sem].dias;
+  if (!dias[dia]) return [];
+  // regra única de aula vaga (js/vagas.js): estudos individuais, reserva ensino
+  // e horário vago dentro do turno da turma — a mesma do pedido de aula vaga
+  return vagasDoDia(dia, dias[dia], turmasDaPlanilha)
+    .map(v => ({ turma: v.turma, horario: v.horario, tipo: v.tipo }));
+}
+
+function gerarRelatorioDia(dia) {
+  const modalidade = document.getElementById('selectModalidade').value;
+  const vagas = coletarVagasDoDia(dia);
+  let texto = `Olá Professores, na data de hoje (${dia}), identificamos várias turmas com aulas vagas na modalidade ${modalidade}. Segue a lista das turmas e horários.\n\n`;
+
+  if (vagas.length === 0) {
+    texto += "Não há aulas vagas no dia informado.";
+    return texto;
+  }
+
+  const agrupado = {};
+  vagas.forEach(v => {
+    if (!agrupado[v.turma]) agrupado[v.turma] = [];
+    agrupado[v.turma].push(v.horario);
+  });
+
+  texto += `📅 DATA: ${dia}\n`;
+  texto += `🎓 MODALIDADE: ${modalidade}\n\n`;
+
+  // 🔥 ORDENA PELA POSIÇÃO DA TURMA NA PLANILHA (esquerda -> direita)
+  Object.keys(agrupado)
+    .sort((a, b) => turmasDaPlanilha.indexOf(a) - turmasDaPlanilha.indexOf(b))
+    .forEach(turma => {
+      const horariosUnicos = [...new Set(agrupado[turma])];
+      texto += `🏫 TURMA: ${turma}\n`;
+      texto += `⏰ AULAS VAGAS: ${horariosUnicos.join(", ")}\n\n`;
+    });
+
+  return texto;
+}
+
+function gerarRelatorioSemana() {
+  const sem = document.getElementById('selectSemana').value;
+  const modalidade = document.getElementById('selectModalidade').value;
+  const dias = semanasAgrupadas[sem].dias;
+  let texto = `Olá Professores, identificamos várias turmas com aula vaga esta semana na modalidade ${modalidade}. Segue a lista dos dias, turmas e horários.\n\n`;
+
+  const agrupado = {};
+  Object.keys(dias).forEach(dia => {
+    const vagas = coletarVagasDoDia(dia);
+    vagas.forEach(v => {
+      const chave = `${dia}__${v.turma}`;
+      if (!agrupado[chave]) {
+        agrupado[chave] = { dia, turma: v.turma, horarios: [] };
+      }
+      agrupado[chave].horarios.push(v.horario);
+    });
+  });
+
+  const listaFinal = Object.values(agrupado);
+
+  if (listaFinal.length === 0) {
+    texto += "Não há aulas vagas na semana.";
+    mostrarMensagemPainel("📊 Relatório semanal de aulas vagas", texto);
+    return;
+  }
+
+  // 🔥 ORDENA POR DATA e, dentro do mesmo dia, pela posição da turma na planilha
+  listaFinal.sort((a, b) => {
+    const [da, ma, aa] = a.dia.split('/');
+    const [db, mb, ab] = b.dia.split('/');
+    const diffData = new Date(aa, ma - 1, da) - new Date(ab, mb - 1, db);
+    if (diffData !== 0) return diffData;
+    return turmasDaPlanilha.indexOf(a.turma) - turmasDaPlanilha.indexOf(b.turma);
+  });
+
+  let diaAtual = "";
+  listaFinal.forEach(item => {
+    if (item.dia !== diaAtual) {
+      texto += `📅 DATA: ${item.dia}\n`;
+      texto += `🎓 MODALIDADE: ${modalidade}\n\n`;
+      diaAtual = item.dia;
+    }
+    const horariosUnicos = [...new Set(item.horarios)];
+    texto += `🏫 TURMA: ${item.turma}\n`;
+    texto += `⏰ AULAS VAGAS: ${horariosUnicos.join(", ")}\n\n`;
+  });
+
+  mostrarMensagemPainel("📊 Relatório semanal de aulas vagas", texto);
+}
+
+function mostrarRelatorioDia(dia){
+
+  const texto = gerarRelatorioDia(dia);
+
+  mostrarMensagemPainel(
+    `📅 Relatório de aulas vagas - ${dia}`,
+    texto
+  );
+}
+  
+function criarBotoesDias() {
+
+  const sem = document.getElementById('selectSemana').value;
+
+  const dias = semanasAgrupadas[sem].dias;
+
+  let html = `
+    <div style="
+      padding:10px;
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+    " role="group" aria-label="Relatório de aulas vagas">
+      <span class="botoes-rotulo">Mensagem pronta das aulas vagas:</span>
+  `;
+
+  Object.keys(dias).forEach(dia => {
+
+    const [d,m,a] = dia.split('/');
+
+    const data = new Date(a,m-1,d);
+
+    const diaSemana = data.getDay();
+
+    // ignora sábado e domingo
+    if (diaSemana === 6 || diaSemana === 0) return;
+
+    html += `
+      <button
+        onclick="mostrarRelatorioDia('${dia}')"
+        style="
+          padding:10px;
+          background:#2e7d32;
+          color:white;
+          border:none;
+          border-radius:6px;
+          cursor:pointer;
+        ">
+        <span class="sr-only">Mensagem das aulas vagas de </span>${dia}
+      </button>
+    `;
+  });
+
+  html += `
+      <button
+        onclick="gerarRelatorioSemana()"
+        style="
+          padding:10px;
+          background:#d32f2f;
+          color:white;
+          border:none;
+          border-radius:6px;
+          cursor:pointer;
+        ">
+        Semana inteira
+      </button>
+    </div>
+  `;
+
+  document.getElementById("botoesRelatorio").innerHTML = html;
+}
+
+window.addEventListener("beforeunload", () => {
+  salvarSnapshotAtual();
+});
+
+function abrirAba(id, botao){
+
+    document.querySelectorAll('.tab-content')
+        .forEach(el => el.classList.remove('active'));
+
+    document.querySelectorAll('.tab')
+        .forEach(el => el.classList.remove('active'));
+
+    document.getElementById(id)
+        .classList.add('active');
+
+    if(botao){
+        botao.classList.add('active');
+    }
+
+}
+  
+const CALENDARIO_RELATORIO_SUPERIOR = [
+    {
+        semestre: 1,
+        inicio: "01/01/2026",
+        fim: "15/07/2026"
+    },
+    {
+        semestre: 2,
+        inicio: "16/07/2026",
+        fim: "31/12/2026"
+    }
+];
+  
+function obterPeriodoRelatorio(dataStr, modalidade){
+
+    // Integrado é anual.
+    if(modalidade === "INTEGRADO")
+        return "ANUAL";
+
+    const [d,m,a] = dataStr.split('/');
+
+    const data = new Date(a, m-1, d);
+    data.setHours(0,0,0,0);
+
+    const semestres =
+        CALENDARIO_RELATORIO_SUPERIOR;
+
+    for(let i=0;i<semestres.length;i++){
+
+        const [di,mi,ai] =
+            semestres[i].inicio.split('/');
+
+        const [df,mf,af] =
+            semestres[i].fim.split('/');
+
+        const inicio =
+            new Date(ai, mi-1, di);
+
+        const fim =
+            new Date(af, mf-1, df);
+
+        inicio.setHours(0,0,0,0);
+        fim.setHours(23,59,59,999);
+
+        if(
+            data >= inicio &&
+            data <= fim
+        ){
+            return `${i + 1}`;
+        }
+
+    }
+
+    return "FORA";
+}
+
+function montarRelatorioBase() {
+
+    const mapa = {};
+
+    BASE_GERAL.forEach(aula => {
+
+        const valor = aula.valor || "";
+
+        if (!valor.includes(" - "))
+            return;
+
+        const partes = valor.split(" - ");
+
+        if (partes.length < 2)
+            return;
+
+        const disciplina =
+            partes[0].trim();
+
+        const professorCompleto =
+    obterNomeCompletoProfessor(
+        partes[1].trim()
+    );
+
+        const turma =
+            aula.turma || "";
+
+        const chave =
+            `${disciplina}|${professorCompleto}|${turma}|${aula.modalidade}`;
+
+        if (!mapa[chave]) {
+
+            mapa[chave] = {
+
+                disciplina,
+                professor: professorCompleto,
+                turma,
+                modalidade: aula.modalidade,
+                datas: []
+
+            };
+        }
+
+        mapa[chave].datas.push(
+            aula.data
+        );
+    });
+
+    RELATORIO_DISCIPLINAS =
+        Object.values(mapa)
+        .map(item => {
+
+            const datas =
+                ordenarDatasBR(
+                    [...new Set(item.datas)]
+                );
+
+            return {
+
+                disciplina:
+                    item.disciplina,
+
+                professor:
+                    item.professor,
+
+                turma:
+                    item.turma,
+
+                modalidade:
+                    item.modalidade,
+
+                periodo:
+                    `${datas[0]} até ${datas[datas.length - 1]}`
+
+            };
+
+        });
+
+    console.log(
+        "RELATÓRIO CACHE:",
+        RELATORIO_DISCIPLINAS.length
+    );
+}
+
+  function montarCacheRelatorioDisciplinas() {
+
+    const mapa = new Map();
+
+    BASE_GERAL.forEach(a => {
+
+        const valor = (a.valor || "").trim();
+
+        if (!valor.includes(" - "))
+            return;
+
+        let [disciplina, professor] =
+            valor.split(" - ");
+
+        if (!disciplina || !professor)
+            return;
+
+        disciplina = disciplina.trim();
+
+        professor = professor
+    .replace(/\[.*?\]/g, "")
+    .replace(/\*/g, "")
+    .trim();
+
+professor =
+    obterNomeCompletoProfessor(
+        professor
+    );
+
+        const data =
+    parseDataBR(a.data);
+
+const periodo =
+    obterPeriodoRelatorio(
+        a.data,
+        a.modalidade
+    );
+
+const chave =
+    `${disciplina}__${professor}__${a.turma}__${periodo}`;
+
+        if (!mapa.has(chave)) {
+
+            mapa.set(chave, {
+
+    disciplina,
+    professor,
+    turma: a.turma || "",
+    modalidade: a.modalidade || "",
+    periodo,
+
+    inicio: data,
+    fim: data
+
+});
+
+        } else {
+
+            const atual =
+                mapa.get(chave);
+
+            if (data) {
+
+                if (!atual.inicio || data < atual.inicio)
+                    atual.inicio = data;
+
+                if (!atual.fim || data > atual.fim)
+                    atual.fim = data;
+
+            }
+
+            if (
+                atual.modalidade !== a.modalidade
+            ) {
+
+                atual.modalidade = "TODOS";
+
+            }
+
+        }
+
+    });
+
+    RELATORIO_DISCIPLINAS =
+        Array.from(mapa.values());
+
+    RELATORIO_DISCIPLINAS.sort(
+        (a, b) =>
+            a.disciplina.localeCompare(
+                b.disciplina,
+                "pt-BR"
+            )
+    );
+
+    console.log(
+        "CACHE RELATÓRIO:",
+        RELATORIO_DISCIPLINAS.length
+    );
+}
+
+function montarRelatorioDisciplinas(
+    filtroModalidade = "TODOS",
+    termoBusca = ""
+) {
+
+    const tabela =
+        document.getElementById(
+            "tabelaEstatistica"
+        );
+
+    let dados =
+        [...RELATORIO_DISCIPLINAS];
+
+    // ==========================
+    // MODALIDADE
+    // ==========================
+
+    if (
+        filtroModalidade &&
+        filtroModalidade !== "TODOS"
+    ) {
+
+        dados = dados.filter(item => {
+
+            if (
+                item.modalidade === "TODOS"
+            )
+                return true;
+
+            return (
+                item.modalidade ===
+                filtroModalidade
+            );
+
+        });
+
+    }
+
+    // ==========================
+    // BUSCA
+    // ==========================
+
+    if (
+        termoBusca &&
+        termoBusca.trim()
+    ) {
+
+        const termo =
+            normalizarTexto(
+                termoBusca
+            );
+
+        dados = dados.filter(item =>
+
+            normalizarTexto(
+                item.disciplina
+            ).includes(termo)
+
+            ||
+
+            normalizarTexto(
+                item.professor
+            ).includes(termo)
+
+            ||
+
+            normalizarTexto(
+                item.turma
+            ).includes(termo)
+
+        );
+
+    }
+
+    // ==========================
+    // RENDER
+    // ==========================
+
+    tabela.innerHTML = "";
+
+    const fragment =
+        document.createDocumentFragment();
+
+    dados.forEach(item => {
+
+        const tr =
+            document.createElement("tr");
+
+        const periodo =
+            item.inicio && item.fim
+                ? `${formatarData(item.inicio)} → ${formatarData(item.fim)}`
+                : "-";
+
+        tr.innerHTML = `
+    <td>${item.disciplina}</td>
+    <td>${item.professor}</td>
+    <td>${item.turma}</td>
+    <td>${item.periodo}</td>
+    <td class="coluna-periodo">${periodo}</td>
+`;
+
+        fragment.appendChild(tr);
+
+    });
+
+    tabela.appendChild(fragment);
+
+    return dados;
+}
+
+function parseDataBR(str) {
+    if (!str) return null;
+    const [d, m, a] = str.split('/');
+    const dt = new Date(a, m - 1, d);
+    dt.setHours(0, 0, 0, 0);
+    return dt;
+}
+
+function formatarData(date) {
+    if (!date) return "-";
+    const d = String(date.getDate()).padStart(2, "0");
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const a = date.getFullYear();
+    return `${d}/${m}/${a}`;
+}
+  
+function atualizarRelatorio() {
+
+    const filtro =
+        document.getElementById(
+            "selectModalidadeEstatistica"
+        ).value;
+
+    const busca =
+        document.getElementById(
+            "inputBuscaEstatistica"
+        ).value;
+
+    const dados =
+        montarRelatorioDisciplinas(
+            filtro,
+            busca
+        );
+
+    document.getElementById(
+        "estatTotalDisciplinas"
+    ).innerText =
+        new Set(
+            dados.map(
+                d => d.disciplina
+            )
+        ).size;
+
+    document.getElementById(
+        "estatTotalProfessores"
+    ).innerText =
+        new Set(
+            dados.map(
+                d => d.professor
+            )
+        ).size;
+
+    document.getElementById(
+        "estatTotalTurmas"
+    ).innerText =
+        new Set(
+            dados.map(
+                d => d.turma
+            )
+        ).size;
+
+    document.getElementById(
+        "estatTotalRegistros"
+    ).innerText =
+        dados.length;
+}
+
+function exportarRelatorioPDF() {
+
+    const { jsPDF } = window.jspdf;
+
+    // =====================================
+    // A4 RETRATO (CORREÇÃO PRINCIPAL)
+    // =====================================
+    const pdf = new jsPDF('p', 'mm', 'a4');
+
+    const filtro = document.getElementById("selectModalidadeEstatistica")?.value || "TODOS";
+    const busca = document.getElementById("inputBuscaEstatistica")?.value || "";
+
+    const dados = montarRelatorioDisciplinas(filtro, busca);
+
+    const linhas = dados.map(item => [
+
+    item.disciplina || "",
+    item.professor || "",
+    item.turma || "",
+    item.periodo || "",
+    item.inicio && item.fim
+        ? `${formatarData(item.inicio)} até ${formatarData(item.fim)}`
+        : "-"
+
+]);
+
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+
+    // =====================================
+    // CABEÇALHO
+    // =====================================
+    // cabeçalho padrão (js/pdf-padrao.js)
+    const topoConteudo = pdfAlturaCabecalho(1);
+
+    function cabecalho() {
+        pdfCabecalho(pdf, "RELATÓRIO DE DISCIPLINAS", [`Modalidade: ${filtro}`]);
+    }
+
+    // =====================================
+    // TABELA
+    // =====================================
+    pdf.autoTable({
+        head: [[
+    "Disciplina",
+    "Professor",
+    "Turma",
+    "Semestre",
+    "Período"
+]],
+        body: linhas,
+        startY: topoConteudo,
+        theme: "grid",
+
+        margin: {
+            top: topoConteudo,
+            bottom: 20
+        },
+
+        styles: {
+            fontSize: 7,
+            halign: "center",
+            valign: "middle",
+            cellPadding: 1.5,
+            overflow: "linebreak"
+        },
+
+        headStyles: { ...PDF_PADRAO.cabecalhoTabela },
+
+        columnStyles: {
+
+    0: { cellWidth: 55, halign: "left" },
+    1: { cellWidth: 45, halign: "left" },
+    2: { cellWidth: 35, halign: "left" },
+    3: { cellWidth: 18, halign: "center" },
+    4: { cellWidth: 33, halign: "left" }
+
+},
+
+        didDrawPage: function () {
+            cabecalho();
+        }
+    });
+
+    // =====================================
+    // RODAPÉ (AGORA FUNCIONANDO CORRETAMENTE)
+    // =====================================
+    pdfRodape(pdf);
+
+    pdf.save(`RELATORIO_DISCIPLINAS_${filtro}.pdf`);
+}
+
+let dotsInterval = null;
+let dotsCount = 0;
+
+function mostrarLoaderAbas(texto = "Carregando") {
+
+  const loader = document.getElementById("abaLoader");
+  const dots = document.getElementById("dots");
+
+  if(!loader) return;
+
+  loader.style.display = "flex";
+  loader.style.opacity = "1";
+
+  dotsCount = 0;
+
+  if (dotsInterval) clearInterval(dotsInterval);
+
+  dotsInterval = setInterval(() => {
+
+    dotsCount = (dotsCount + 1) % 4;
+
+    dots.innerText = ".".repeat(dotsCount);
+
+  }, 400);
+}
+
+function esconderLoaderAbas() {
+
+  const loader = document.getElementById("abaLoader");
+
+  if(!loader) return;
+
+  clearInterval(dotsInterval);
+
+  loader.style.opacity = "0";
+  loader.style.pointerEvents = "none";
+
+  setTimeout(() => {
+    loader.style.display = "none";
+  }, 200);
+}
+  
+window.onload = async () => {
+
+  // 🔥 Tema claro/escuro: botão e ícone ficam no ui.js (iniciarTema)
+  if (typeof iniciarTema === "function") iniciarTema();
+
+  mostrarLoaderAbas(); // 🔥 aparece abaixo das abas
+
+  await init();
+gerarDashboard();   // só popula os dados/HTML do dashboard, não deveria mexer em qual aba está visível
+abrirAba("horarios", document.querySelector(".tab.active"));
+esconderLoaderAbas();
+};
+  
+</script>
+<script src="js/config.js"></script>
+<script src="js/instituicoes.js"></script>
+<script src="js/planilhas-privadas.js"></script>
+<script src="js/instituicao.js"></script>
+<script src="js/core.js"></script>
+<script src="js/pdf-padrao.js"></script>
+<script src="js/base.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" defer></script>
+<script src="js/compartilhar.js"></script>
+<script src="js/offline.js"></script>
+<script src="js/professor.js"></script>
+<script src="js/turma.js"></script>
+<script src="js/dashboard.js"></script>
+<script src="js/vagas.js"></script>
+<script src="js/eventos.js"></script>
+<script src="js/horario.js"></script>
+<script src="js/relatorios.js"></script>
+<script src="js/rad.js"></script>
+<script src="js/carga-horaria.js"></script>
+<script src="js/prd-pgd.js"></script>
+<script src="js/cobrancas.js"></script>
+<script src="js/pacotes.js"></script>
+<script src="js/etapas.js"></script>
+<script src="js/informacoes.js"></script>
+<script src="js/laboratorios.js"></script>
+<script src="js/monitor-alteracoes.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/area-restrita.js"></script>
+<script src="js/trocas.js"></script>
+</body>
+</html>
