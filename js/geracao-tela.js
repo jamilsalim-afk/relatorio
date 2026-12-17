@@ -1,0 +1,362 @@
+/* =====================================================
+   geracao-tela.js — GERAR A MATRIZ (v27, item AQ – Fase 2)
+   Relatórios → "Geração de horário: gerar matriz (DAPE)"
+
+   Junta os dados do SAGA (designação, demandas do período, AMBIENTES,
+   particularidades e bloqueios das turmas, REGRAS GERAR_*, SUGESTOES,
+   ACORDOS e, no modo "ajustar", a matriz em vigor), chama o motor
+   (geracao-motor.js) e mostra o resultado por turma, professor ou
+   ambiente. O DAPE move aulas, encaixa o que não coube e aprova:
+   a matriz vai para a planilha MATRIZ com versão e data de vigência.
+   Motivos pessoais e comentários das demandas NÃO entram no motor
+   nem aparecem nesta tela.
+===================================================== */
+
+const GT = { periodo: null, modo: "DO_ZERO", tentativas: 30, R: null, visao: "turma", item: "", gerando: false, aprovado: null };
+const GT_DIAS_NOME = { SEG: "Segunda", TER: "Terça", QUA: "Quarta", QUI: "Quinta", SEX: "Sexta" };
+const GT_DIA_LONGO = { "SEGUNDA-FEIRA": "SEG", "TERCA-FEIRA": "TER", "QUARTA-FEIRA": "QUA", "QUINTA-FEIRA": "QUI", "SEXTA-FEIRA": "SEX" };
+const gt_esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const gt_n = t => (typeof normalizarTexto === "function" ? normalizarTexto(String(t || "")) : String(t || "").toUpperCase()).trim();
+const gt_hm = v => { const m = String(v || "").match(/(\d{1,2})[:h](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+const gt_dia = v => GT_DIA_LONGO[gt_n(v).replace(/\s+/g, "-")] || GT_DIA_LONGO[gt_n(v)] || (["SEG", "TER", "QUA", "QUI", "SEX"].includes(gt_n(v).slice(0, 3)) ? gt_n(v).slice(0, 3) : "");
+
+// nome curto do professor (VARIACOES da PROFESSORES), para caber na célula
+function gt_curto(nome) {
+    const k = gt_n(nome);
+    const l = (typeof dadosProfessores !== "undefined" ? dadosProfessores : []).find((r, i) => i > 0 && gt_n(r[0]) === k);
+    return (l && String(l[1] || "").split(/[;,]/)[0].trim()) || String(nome || "").split(" ")[0];
+}
+
+/* ---------- entrada do motor a partir do SAGA ---------- */
+async function gt_montarEntrada() {
+    const api = (a, d) => window.apiAreaRestrita ? window.apiAreaRestrita(a, d) : Promise.resolve(null);
+    const [desig, amb, dem, tur, bloq, sug, aco] = await Promise.all([
+        carregarDesignacao(true), inst_ler("AMBIENTES"), api("demandaListar", { periodo: GT.periodo }),
+        api("turmaListar", { periodo: GT.periodo }), api("turmaBloqueios"), inst_ler("SUGESTOES"), inst_ler("ACORDOS")]);
+    const avisos = [];
+    if (!desig || !desig.length) throw new Error("A designação está vazia ou não foi lida.");
+    if (!dem || !dem.ok) avisos.push("Demandas não lidas (entre como DAPE): todos os professores ficam disponíveis em tudo.");
+
+    // horários por modalidade
+    const slots = {};
+    mod_chaves().forEach(mod => {
+        slots[mod] = (typeof tur_horarios === "function" ? tur_horarios(mod) : []).map(h => {
+            const [a, b] = (h.match(/\d{1,2}:\d{2}/g) || []).map(gt_hm);
+            const t = { manha: "M", tarde: "T", noite: "N" }[regra_turno(h)] || "";
+            return { h, ini: a, fim: b ?? a + 50, turno: t, especial: regra_horarioEspecial(h, mod), soPedido: regra_horarioSoPedido(h, mod) };
+        }).filter(s => s.turno && s.ini != null);
+    });
+
+    // turmas (turno e bloqueios das particularidades do período)
+    const salvas = {}; (tur && tur.ok ? tur.turmas : []).forEach(t => { salvas[gt_n(t.turma)] = t.dados || {}; });
+    const turmas = {};
+    const doPeriodo = desig.filter(d => desig_valeNoPeriodo(d, GT.periodo));
+    if (!doPeriodo.length) throw new Error(`A designação não tem linhas para ${GT.periodo} (coluna PERIODO: ANUAL, SEMESTRE 1 ou SEMESTRE 2).`);
+    doPeriodo.forEach(d => {
+        if (turmas[d.turma]) return;
+        const mod = mod_daTurma(d.turma);
+        if (!mod) { avisos.push(`Turma ${d.turma} não está na planilha de horário: fica fora.`); turmas[d.turma] = null; return; }
+        const por = { M: [], T: [], N: [] }; (slots[mod] || []).forEach(s => por[s.turno].push(s));
+        const tt = typeof ger_turnosTurma === "function" ? ger_turnosTurma(salvas[gt_n(d.turma)]?.identificacao?.turno || (typeof ger_turnoCurso === "function" ? ger_turnoCurso(d.turma) : ""), por) : { turnos: ["M", "T", "N"].filter(x => por[x].length) };
+        const bloqueados = new Set();
+        (bloq && bloq.ok ? bloq.bloqueios : []).filter(b => gt_n(b.turma) === gt_n(d.turma) && (!b.periodo || b.periodo === GT.periodo))
+            .forEach(b => bloqueados.add(`${b.dia}|${String(b.horario).trim()}`));
+        const curso = typeof cur_daTurma === "function" ? (cur_daTurma(d.turma)?.chave || cur_daTurma(d.turma)?.nome || "") : "";
+        turmas[d.turma] = { mod, turnos: tt.turnos, bloqueados, curso };
+    });
+    Object.keys(turmas).forEach(k => { if (!turmas[k]) delete turmas[k]; });
+
+    // linhas da designação (aulas por semana pela regra GERAR_DIVISOR_CH)
+    const linhas = desig.filter(d => turmas[d.turma] && desig_valeNoPeriodo(d, GT.periodo)).map(d => {
+        const div = ger_regraNum("GERAR_DIVISOR_CH", turmas[d.turma].mod);
+        return { ...d, aulas: div ? Math.round(d.ch / div) : 0 };
+    }).filter(l => l.aulas > 0);
+    if (linhas.some(l => !l.aulas)) avisos.push("Falta a regra GERAR_DIVISOR_CH na aba REGRAS.");
+
+    // demandas: só os campos usados pelo motor (nunca o motivo pessoal nem observações)
+    const porNome = {};
+    (dem && dem.ok ? dem.demandas : []).forEach(x => {
+        const d = x.dados || {};
+        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia };
+    });
+    const profs = {};
+    linhas.forEach(l => { profs[l.professor] = porNome[gt_n(l.professor)] || porNome[gt_n(typeof obterNomeCompletoProfessor === "function" ? obterNomeCompletoProfessor(l.professor) : l.professor)] || null; });
+
+    // ambientes
+    const ambientes = {};
+    (amb || []).slice(1).forEach(l => { const k = String(l[0] || "").trim().toUpperCase(); if (k) ambientes[k] = { exclusivo: gt_n(l[3]) !== "NAO", turno: { MANHA: "M", TARDE: "T", NOITE: "N" }[gt_n(l[4])] || "" }; });
+
+    // regras
+    const num = (n, mod) => ger_regraNum(n, mod);
+    const hm = n => { const v = ger_regra(n); return v == null ? null : (gt_hm(v) ?? (+v * 60 || null)); };
+    const evitar = [], anp = [];
+    ((REGRAS.GERAR_EVITAR) || []).forEach(x => String(x.valor).split(/[;,]/).map(s => s.trim().toUpperCase()).filter(Boolean).forEach(ch => evitar.push({ mod: x.mod, chave: ch })));
+    ((REGRAS.GERAR_ANP) || []).forEach(x => {
+        const [curso, resto] = String(x.valor).includes(":") ? String(x.valor).split(":") : ["", x.valor];
+        anp.push({ mod: x.mod, curso: curso.trim(), prefs: String(resto || "").split(/[;,]/).map(s => s.trim().toUpperCase()).filter(Boolean) });
+    });
+    const regras = { maxAulasDia: num("GERAR_PROF_MAX_AULAS_DIA"), jornadaMin: hm("GERAR_PROF_JORNADA_MAX"), interMin: hm("GERAR_PROF_INTERJORNADA"),
+        maxTurnos: num("GERAR_PROF_MAX_TURNOS"), turmaMaxDia: num("GERAR_TURMA_MAX_AULAS_DIA"), discMaxDia: num("GERAR_DISCIPLINA_MAX_DIA"),
+        agrupar2: ger_regra("GERAR_AGRUPAR_2") || "", agrupar4: ger_regra("GERAR_AGRUPAR_4") || "", evitar, anp };
+
+    // sugestões dos professores (do período) e acordos
+    const sugestoes = (sug || []).slice(1).filter(l => !l[0] || String(l[0]).trim() === GT.periodo)
+        .map(l => ({ prof: String(l[1] || "").trim(), dia: gt_dia(l[2]), h: String(l[3] || "").trim(), turma: String(l[4] || "").trim() })).filter(s => s.prof && s.dia && s.h);
+    const acordosLista = (aco || []).slice(1).filter(l => gt_n(l[7] || "SIM") !== "NAO")
+        .map(l => ({ tipo: l[1], a: String(l[2] || "").trim(), b: String(l[3] || "").trim(), turmas: String(l[4] || "").split(/[;]/).map(s => s.trim()).filter(Boolean) }));
+    return { E: { slots, turmas, linhas, profs, ambientes, regras, sugestoes, acordosLista }, avisos };
+}
+
+// matriz em vigor (modo ajuste): linhas da última versão aprovada → blocos fixos
+async function gt_fixasDaMatriz() {
+    const [mz, vs] = await Promise.all([inst_ler("MATRIZ"), inst_ler("VERSOES")]);
+    if (!mz || mz.length < 2 || !vs || vs.length < 2) return { fixas: [], versao: "" };
+    const versao = vs.slice(1).filter(l => gt_n(l[5]) === "APROVADA").map(l => l[0]).pop() || "";
+    const ls = mz.slice(1).filter(l => l[0] === versao);
+    const grupos = {};
+    ls.forEach(l => { const k = [l[7], l[6], l[4], l[9] || l[3], l[10]].join("|"); (grupos[k] = grupos[k] || []).push(l); });
+    const fixas = [];
+    Object.values(grupos).forEach(g => {
+        const turmas = [...new Set(g.map(l => l[3]))];
+        const hs = [...new Set(g.map(l => l[5]))].sort((a, b) => gt_hm(a) - gt_hm(b));
+        // sequências seguidas viram um bloco
+        let ini = 0;
+        for (let i = 1; i <= hs.length; i++) {
+            if (i === hs.length || gt_hm(hs[i]) - gt_hm(hs[i - 1]) > 75) {
+                fixas.push({ prof: g[0][7], dia: g[0][4], h: hs[ini], k: i - ini, anp: g[0][10] === "SIM", dkeys: turmas.map(t => `${GERM.norm(t)}|${GERM.norm(g[0][6])}`) });
+                ini = i;
+            }
+        }
+    });
+    return { fixas, versao };
+}
+
+/* ---------- tela ---------- */
+async function gerarTelaGerador() {
+    const box = document.getElementById("resumoCH");
+    box.style.display = "block";
+    if (typeof cob_ehDape === "function" && !cob_ehDape()) { box.innerHTML = `<p class="ch-aviso">A geração de horário é exclusiva do DAPE.</p>`; return; }
+    if (!GT.periodo) { const h = new Date(); GT.periodo = `${(typeof anoSelecionado !== "undefined" && anoSelecionado) || h.getFullYear()}/${String(anoSelecionado) > String(h.getFullYear()) || h.getMonth() < 6 ? 1 : 2}`; }
+    const ano = String(GT.periodo).slice(0, 4);
+    const pers = [`${ano}/1`, `${ano}/2`];
+    box.innerHTML = `
+      <div class="rad-titulo"><strong>Geração de horário: gerar a matriz</strong> — ${gt_esc(GT.periodo)}</div>
+      <p class="rad-nota">Antes de gerar, use "Geração de horário: conferência (DAPE)". O gerador respeita as regras de ouro (professor, turma, quadra e laboratórios em um lugar só; "Não posso"; turnos e bloqueios das turmas; 2 turnos seguidos; jornada e descanso; limites por dia) e tenta atender PRD/PGD, sugestões dos professores e as preferências.</p>
+      <div class="dg-topo gt-controles">
+        <label class="campo" for="gtPer"><span class="campo-rotulo">Período</span><select id="gtPer">${pers.map(p => `<option${p === GT.periodo ? " selected" : ""}>${p}</option>`).join("")}</select></label>
+        <label class="campo" for="gtModo"><span class="campo-rotulo">Modo</span><select id="gtModo">
+          <option value="DO_ZERO"${GT.modo === "DO_ZERO" ? " selected" : ""}>Gerar do zero</option>
+          <option value="AJUSTE"${GT.modo === "AJUSTE" ? " selected" : ""}>Ajustar a matriz em vigor (mexe o mínimo)</option></select></label>
+        <label class="campo" for="gtTent"><span class="campo-rotulo">Tentativas</span><select id="gtTent">${[10, 30, 60, 120].map(n => `<option${n === GT.tentativas ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+        <button type="button" class="btn-pdf" id="gtGerar">Gerar</button>
+      </div>
+      <p class="rad-nota" id="gtStatus" role="status" aria-live="polite">${GT.R ? "" : "Escolha o período e clique em Gerar."}</p>
+      <div id="gtResultado"></div>`;
+    const $ = s => box.querySelector(s);
+    $("#gtPer").onchange = e => { GT.periodo = e.target.value; GT.R = null; gerarTelaGerador(); };
+    $("#gtModo").onchange = e => { GT.modo = e.target.value; };
+    $("#gtTent").onchange = e => { GT.tentativas = +e.target.value; };
+    $("#gtGerar").onclick = gt_gerar;
+    if (GT.R) gt_render();
+}
+
+async function gt_gerar() {
+    if (GT.gerando) return;
+    const st = document.getElementById("gtStatus"), bt = document.getElementById("gtGerar");
+    GT.gerando = true; bt.disabled = true; GT.aprovado = null;
+    try {
+        st.textContent = "Reunindo designação, demandas, turmas, ambientes e regras…";
+        const { E, avisos } = await gt_montarEntrada();
+        let fixas = [], versao = "";
+        if (GT.modo === "AJUSTE") {
+            ({ fixas, versao } = await gt_fixasDaMatriz());
+            if (!fixas.length) avisos.push("Não há matriz aprovada para ajustar: gerando do zero.");
+        }
+        const t0 = Date.now();
+        GT.R = await GERM.gerarAsync(E, { tentativas: GT.tentativas, fixas, aoProgredir: (i, n, m) => { st.textContent = `Tentativa ${i} de ${n}… melhor até agora: ${m.naoCoube.reduce((s, b) => s + b.k, 0)} aula(s) sem lugar.`; } });
+        (GT.R.juncoesDesfeitas || []).forEach(j => avisos.push(`Junção ${j}: as turmas não têm turno em comum; as aulas foram montadas separadas.`));
+        GT.R.avisos = avisos; GT.R.versaoBase = versao; GT.R.segundos = ((Date.now() - t0) / 1000).toFixed(1);
+        const turmas = Object.keys(E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
+        if (!turmas.includes(GT.item)) GT.item = turmas[0] || "";
+        GT.visao = "turma";
+        st.textContent = `Pronto em ${GT.R.segundos} s (melhor tentativa: ${GT.R.tentativa}).`;
+        gt_render();
+    } catch (e) {
+        st.textContent = "Não foi possível gerar: " + e.message;
+    } finally { GT.gerando = false; bt.disabled = false; }
+}
+
+function gt_itens(visao) {
+    const R = GT.R;
+    if (visao === "turma") return Object.keys(R.E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (visao === "professor") return [...new Set(R.E.linhas.map(l => l.professor))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    return Object.keys(R.E.ambientes).sort();
+}
+
+// aulas colocadas que aparecem na visão atual: { dia, h } → [ { b, turma, disc } ]
+function gt_celulas() {
+    const R = GT.R, mapa = {};
+    R.blocos.forEach(b => {
+        const p = R.S.colocado[b.id]; if (!p) return;
+        const ok = GT.visao === "turma" ? b.turmas.includes(GT.item) : GT.visao === "professor" ? b.prof === GT.item : (b.amb === GT.item && !b.anp);
+        if (!ok) return;
+        p.slots.forEach(sl => { (mapa[`${p.dia}|${sl.ini}`] = mapa[`${p.dia}|${sl.ini}`] || []).push({ b, h: sl.h }); });
+    });
+    return mapa;
+}
+function gt_linhasHorario() {
+    const R = GT.R;
+    let mods;
+    if (GT.visao === "turma") mods = [R.E.turmas[GT.item]?.mod];
+    else if (GT.visao === "professor") mods = [...new Set(R.E.linhas.filter(l => l.professor === GT.item).map(l => R.E.turmas[l.turma]?.mod))];
+    else mods = Object.keys(R.E.slots);
+    const vistos = new Map();
+    mods.filter(Boolean).forEach(m => (R.E.slots[m] || []).forEach(s => { if (!vistos.has(s.ini)) vistos.set(s.ini, s); }));
+    return [...vistos.values()].sort((a, b) => a.ini - b.ini);
+}
+
+function gt_render() {
+    const R = GT.R, res = GERM.resumo(R), alvo = document.getElementById("gtResultado");
+    if (!alvo) return;
+    const itens = gt_itens(GT.visao);
+    if (!itens.includes(GT.item)) GT.item = itens[0] || "";
+    const linhas = gt_linhasHorario(), cel = gt_celulas();
+    const rotuloBloco = (b, i) => {
+        const disc = b.discs[Math.max(0, b.turmas.indexOf(GT.item))] || b.discs[0];
+        const extra = [b.juncao && `junção ${b.juncao}`, b.anp && "ANP", !b.anp && b.amb].filter(Boolean).join(" · ");
+        const quem = GT.visao === "professor" ? b.turmas.join(" + ") : gt_curto(b.prof) + (GT.visao === "ambiente" ? ` · ${b.turmas.join(" + ")}` : "");
+        return `<button type="button" class="gt-aula${b.anp ? " gt-anp" : ""}" data-bloco="${b.id}" aria-label="${gt_esc(disc)}, ${gt_esc(quem)}${extra ? ", " + gt_esc(extra) : ""}. Mover">${gt_esc(disc)}<small>${gt_esc(quem)}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button>`;
+    };
+    const bloqueado = (dia, h) => GT.visao === "turma" && R.E.turmas[GT.item]?.bloqueados.has(`${dia}|${h}`);
+    alvo.innerHTML = `
+      ${R.avisos.length ? `<ul class="ger-pend">${R.avisos.map(a => `<li><span class="dg-selo dg-aviso">Conferir</span> ${gt_esc(a)}</li>`).join("")}</ul>` : ""}
+      <div class="gt-cards" role="list">
+        <div class="gt-card" role="listitem"><strong>${res.colocadas}</strong> de ${res.aulas} aulas colocadas</div>
+        <div class="gt-card ${res.naoCoube ? "gt-alerta" : ""}" role="listitem"><strong>${res.naoCoube}</strong> aula(s) sem lugar</div>
+        <div class="gt-card" role="listitem"><strong>${res.prdTot ? Math.round(100 * res.prdOk / res.prdTot) : 100}%</strong> dos PRD/PGD pedidos atendidos</div>
+        <div class="gt-card" role="listitem"><strong>${res.sugOk}</strong> de ${res.sugTot} sugestões dos professores mantidas</div>
+        <div class="gt-card" role="listitem"><strong>${R.divididos.length}</strong> bloco(s) divididos para caber</div>
+      </div>
+      ${R.naoCoube.length ? `<h3 class="etp-sub">Não coube (${R.naoCoube.length})</h3>
+        <ul class="gt-nao">${R.naoCoube.map(x => `<li><strong>${gt_esc(x.b.discs[0])}</strong> — ${gt_esc(x.b.turmas.join(" + "))} — ${gt_esc(x.b.prof)} (${x.b.k} aula${x.b.k > 1 ? "s" : ""}${x.b.anp ? ", ANP" : ""})<br>
+          <span class="rad-nota">Motivo mais comum: ${gt_esc(x.motivo || "—")}</span> <button type="button" class="btn-secundario" data-encaixar="${x.b.id}">Procurar lugar</button></li>`).join("")}</ul>` : ""}
+      ${R.divididos.length ? `<details class="dg-opcionais"><summary>Blocos divididos para caber (${R.divididos.length})</summary><ul>${R.divididos.map(b => `<li>${gt_esc(b.discs[0])} — ${gt_esc(b.turmas.join(" + "))}: ${b.k} aulas juntas não couberam e foram separadas.</li>`).join("")}</ul></details>` : ""}
+      <h3 class="etp-sub">Horário gerado</h3>
+      <div class="dg-topo">
+        <label class="campo" for="gtVisao"><span class="campo-rotulo">Ver por</span><select id="gtVisao">${[["turma", "Turma"], ["professor", "Professor"], ["ambiente", "Ambiente"]].map(([v, t]) => `<option value="${v}"${v === GT.visao ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="campo" for="gtItem"><span class="campo-rotulo">${GT.visao === "turma" ? "Turma" : GT.visao === "professor" ? "Professor" : "Ambiente"}</span><select id="gtItem">${itens.map(i => `<option${i === GT.item ? " selected" : ""}>${gt_esc(i)}</option>`).join("")}</select></label>
+      </div>
+      <div class="table-responsive" tabindex="0" aria-label="Horário gerado de ${gt_esc(GT.item)}"><table class="gt-grade"><thead><tr><th scope="col">Horário</th>${GERM.DIAS.map(d => `<th scope="col">${GT_DIAS_NOME[d]}</th>`).join("")}</tr></thead>
+        <tbody>${linhas.map(s => `<tr><th scope="row">${gt_esc(s.h)}${s.especial ? "<small>especial</small>" : s.soPedido ? "<small>só pedido</small>" : ""}</th>${GERM.DIAS.map(d => {
+            const l = cel[`${d}|${s.ini}`] || [];
+            const vistos = new Set();
+            const conteudo = l.filter(x => !vistos.has(x.b.id) && vistos.add(x.b.id)).map(x => rotuloBloco(x.b)).join("");
+            return `<td class="${bloqueado(d, s.h) ? "gt-bloq" : ""}">${conteudo || (bloqueado(d, s.h) ? `<span class="gt-vazio">bloqueado</span>` : "")}</td>`;
+        }).join("")}</tr>`).join("")}</tbody></table></div>
+      <h3 class="etp-sub">Aprovar</h3>
+      ${GT.aprovado ? `<p class="dg-resumo" role="status"><span class="dg-selo dg-ok">Gravada</span> Versão ${gt_esc(GT.aprovado.versao)} na planilha MATRIZ, válida desde ${gt_esc(GT.aprovado.valido)} (${GT.aprovado.aulas} aulas).</p>` : `
+      <p class="rad-nota">A matriz aprovada vai para a planilha MATRIZ com uma versão nova. As versões anteriores continuam guardadas. Copiar para as planilhas semanais é a Fase 3.</p>
+      <div class="dg-topo">
+        <label class="campo" for="gtValido"><span class="campo-rotulo">Vale a partir de</span><input id="gtValido" inputmode="numeric" placeholder="dd/mm/aaaa"></label>
+        <label class="campo" for="gtObs"><span class="campo-rotulo">Observação</span><input id="gtObs" maxlength="300"></label>
+        <button type="button" class="btn-pdf" id="gtAprovar">Aprovar e gravar na MATRIZ</button>
+      </div><p class="ch-aviso" id="gtErro" role="alert" hidden></p>`}`;
+    const $ = s => alvo.querySelector(s);
+    $("#gtVisao").onchange = e => { GT.visao = e.target.value; GT.item = ""; gt_render(); };
+    $("#gtItem").onchange = e => { GT.item = e.target.value; gt_render(); };
+    alvo.querySelectorAll("[data-bloco]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.bloco, b));
+    alvo.querySelectorAll("[data-encaixar]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.encaixar, b));
+    if ($("#gtAprovar")) $("#gtAprovar").onclick = gt_aprovar;
+    window.verificarRolagemTabelas?.();
+}
+
+// mover uma aula (ou encaixar uma que não coube): mostra só os lugares que respeitam as regras de ouro
+function gt_dialogoMover(id, botao) {
+    const R = GT.R, b = (R.todos || R.blocos)[id] || R.blocos.find(x => x.id === id);
+    if (!b) return;
+    const atual = R.S.colocado[b.id];
+    if (atual) GERM.retirar(R.E, R.S, b);
+    const cands = GERM.candidatos(R.E, R.S, b).slice(0, 25);
+    const motivo = cands.length ? "" : GERM.porQue(R.E, R.S, b);
+    if (atual) GERM.colocar(R.E, R.S, b, atual);
+    let dlg = document.getElementById("dialogoGtMover");
+    if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dialogoGtMover"; dlg.className = "a11y-dialogo dialogo-login"; dlg.setAttribute("aria-labelledby", "gtMovTitulo"); document.body.appendChild(dlg); dlg.addEventListener("close", () => dlg.__volta?.focus()); }
+    dlg.__volta = botao;
+    const desc = p => `${GT_DIAS_NOME[p.dia]}, ${p.slots[0].h.split(" - ")[0]} a ${p.slots[p.slots.length - 1].h.split(" - ")[1]}`;
+    dlg.innerHTML = `
+      <div class="a11y-cabeca"><h2 id="gtMovTitulo">${gt_esc(b.discs[0])} — ${gt_esc(b.turmas.join(" + "))}</h2>
+        <button type="button" class="a11y-fechar" data-fechar aria-label="Fechar"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button></div>
+      <div class="a11y-corpo">
+        <p class="rad-nota">${gt_esc(b.prof)} · ${b.k} aula(s) seguida(s)${b.anp ? " · ANP" : ""}${b.amb && !b.anp ? ` · ${gt_esc(b.amb)}` : ""}. ${atual ? `Hoje: <strong>${gt_esc(desc(atual))}</strong>.` : "Está sem lugar."}</p>
+        ${cands.length ? `<p class="rad-nota">Lugares que respeitam todas as regras de ouro (do melhor para o pior):</p>
+          <div class="gt-opcoes" role="radiogroup" aria-label="Novo lugar">${cands.map((c, i) => `<label class="dg-passo"><input type="radio" name="gtLugar" value="${i}"${i === 0 ? " checked" : ""}> <span>${gt_esc(desc(c.p))} <small>(${c.pts > 0 ? "+" : ""}${c.pts} pontos)</small></span></label>`).join("")}</div>`
+          : `<p class="ch-aviso">Nenhum lugar livre respeitando as regras de ouro. Motivo mais comum: ${gt_esc(motivo)}. Mova outra aula da turma ou do professor e tente de novo.</p>`}
+        <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>Cancelar</button>
+          ${atual ? `<button type="button" class="btn-secundario" id="gtTirar">Tirar do horário</button>` : ""}
+          ${cands.length ? `<button type="button" class="btn-pdf" id="gtMover">${atual ? "Mover para cá" : "Colocar aqui"}</button>` : ""}</div>
+      </div>`;
+    dlg.querySelectorAll("[data-fechar]").forEach(x => x.onclick = () => dlg.close());
+    const depois = () => {
+        R.naoCoube = R.naoCoube.filter(x => x.b.id !== b.id);
+        if (!R.S.colocado[b.id]) R.naoCoube.push({ b, motivo: "retirado pelo DAPE" });
+        GT.aprovado = null; dlg.close(); gt_render();
+    };
+    if (dlg.querySelector("#gtMover")) dlg.querySelector("#gtMover").onclick = () => {
+        const i = +(dlg.querySelector("input[name=gtLugar]:checked")?.value || 0);
+        if (R.S.colocado[b.id]) GERM.retirar(R.E, R.S, b);
+        GERM.colocar(R.E, R.S, b, cands[i].p);
+        if (!R.blocos.includes(b)) R.blocos.push(b);
+        depois();
+    };
+    if (dlg.querySelector("#gtTirar")) dlg.querySelector("#gtTirar").onclick = () => { GERM.retirar(R.E, R.S, b); depois(); };
+    dlg.showModal();
+}
+
+async function gt_aprovar() {
+    const R = GT.R, er = document.getElementById("gtErro");
+    const valido = document.getElementById("gtValido").value.trim(), obs = document.getElementById("gtObs").value.trim();
+    er.hidden = true;
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(valido)) { er.hidden = false; er.textContent = "Informe a data em que a matriz começa a valer (dd/mm/aaaa)."; return; }
+    const linhas = GERM.linhasMatriz(R);
+    const sem = R.naoCoube.reduce((s, x) => s + x.b.k, 0);
+    if (!confirm(`Gravar a matriz na planilha MATRIZ, válida desde ${valido}?\n\n${linhas.length} aula(s) de turma.${sem ? `\nAtenção: ${sem} aula(s) ainda sem lugar ficam de fora.` : ""}`)) return;
+    const bt = document.getElementById("gtAprovar"); bt.disabled = true; bt.textContent = "Gravando…";
+    const r = await window.apiAreaRestrita?.("matrizSalvar", { ano: String(GT.periodo).slice(0, 4), periodo: GT.periodo, validoDesde: valido, modo: GT.modo, obs, linhas });
+    bt.disabled = false; bt.textContent = "Aprovar e gravar na MATRIZ";
+    if (!r || !r.ok) { er.hidden = false; er.textContent = r?.erro || "Não foi possível gravar."; return; }
+    GT.aprovado = { versao: r.versao, valido, aulas: r.aulas };
+    window.avisarLeitor?.(`Matriz ${r.versao} gravada.`);
+    gt_render();
+}
+
+// PDF: uma grade por turma (mesmo cabeçalho e rodapé dos outros PDFs)
+function exportarGeradorPDF() {
+    const R = GT.R;
+    if (!R) { alert("Gere a matriz primeiro."); return; }
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF("l", "mm", "a4");
+    if (typeof pdf_semQuebra === "function") pdf_semQuebra(pdf);
+    const res = GERM.resumo(R);
+    const turmas = gt_itens("turma");
+    const visao = GT.visao, item = GT.item;
+    GT.visao = "turma";
+    turmas.forEach((t, i) => {
+        if (i) pdf.addPage();
+        GT.item = t;
+        const topo = pdfCabecalho(pdf, `MATRIZ GERADA — ${t}`, [`${GT.periodo} · ${res.colocadas} de ${res.aulas} aulas colocadas${GT.aprovado ? ` · versão ${GT.aprovado.versao} desde ${GT.aprovado.valido}` : " · ainda não aprovada"}`], { margem: 10 });
+        const cel = gt_celulas();
+        const body = gt_linhasHorario().map(s => [s.h, ...GERM.DIAS.map(d => (cel[`${d}|${s.ini}`] || []).filter((x, k, a) => a.findIndex(y => y.b.id === x.b.id) === k)
+            .map(x => `${x.b.discs[Math.max(0, x.b.turmas.indexOf(t))]} - ${gt_curto(x.b.prof)}${x.b.anp ? " (ANP)" : x.b.amb ? ` (${x.b.amb})` : ""}`).join("\n"))]);
+        const opc = { theme: "grid", startY: topo, head: [["Horário", ...GERM.DIAS.map(d => GT_DIAS_NOME[d])]], body,
+            styles: { fontSize: 7.5, cellPadding: 1.2, lineColor: PDF_PADRAO.linha, lineWidth: 0.1, textColor: PDF_PADRAO.texto, valign: "middle", halign: "center" },
+            headStyles: { ...PDF_PADRAO.cabecalhoTabela }, columnStyles: { 0: { cellWidth: 24, fontStyle: "bold" } }, margin: { left: 10, right: 10 } };
+        pdf.autoTable(opc);
+    });
+    pdfRodape(pdf, { margem: 10 });
+    GT.visao = visao; GT.item = item;
+    pdf.save(`MATRIZ GERADA ${GT.periodo.replace("/", "-")}`);
+}
+
+(function instalarGerador() {
+    if (typeof dg_registrarTipo === "function") dg_registrarTipo("gerador", "Geração de horário: gerar matriz (DAPE)", gerarTelaGerador, exportarGeradorPDF);
+})();
