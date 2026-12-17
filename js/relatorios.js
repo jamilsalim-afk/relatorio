@@ -52,18 +52,13 @@ function inicializarRelatorio() {
   placeholder.style.display = "block";
 
   // limpa tabelas antigas
-  const t1 = document.getElementById("tabelaRelatorioResumo");
-  const t2 = document.getElementById("tabelaRelatorioDetalhado");
+  // v27 (nº 256): os ids certos são tabelaResumoRelatorio / tabelaDetalhadaRelatorio (os antigos ficam por segurança)
+  const t1 = document.getElementById("tabelaResumoRelatorio") || document.getElementById("tabelaRelatorioResumo");
+  const t2 = document.getElementById("tabelaDetalhadaRelatorio") || document.getElementById("tabelaRelatorioDetalhado");
+  const ref = document.getElementById("referenciasRelatorio"); if (ref) ref.innerHTML = "";
+  const rch = document.getElementById("resumoCH"); if (rch) { rch.innerHTML = ""; rch.style.display = "none"; }
 
-  if (t1) {
-    t1.querySelector("thead").innerHTML = "";
-    t1.querySelector("tbody").innerHTML = "";
-  }
-
-  if (t2) {
-    t2.querySelector("thead").innerHTML = "";
-    t2.querySelector("tbody").innerHTML = "";
-  }
+  [t1, t2].forEach(t => { if (!t) return; const th = t.querySelector("thead"), tb = t.querySelector("tbody"); if (th) th.innerHTML = ""; if (tb) tb.innerHTML = ""; });
 
   esconderTodosSelects();
 

@@ -227,6 +227,11 @@ function tur_editarCelula(chave, botao) {
           <label class="campo" for="turObs"><span class="campo-rotulo">Observação</span><input id="turObs" value="${tur_esc(c.obs || "")}"></label>
           <label class="dg-passo"><input type="checkbox" id="turDiaTodo"> <span>Aplicar a todos os horários de ${TUR_DIAS_NOME[dia].toLowerCase()} neste turno</span></label>
         </div>
+        <fieldset class="tur-repetir"><legend>Repetir esta alteração em outras turmas (salva na hora)</legend>
+          <label class="dg-passo"><input type="radio" name="turRep" value="" checked> <span>Só nesta turma</span></label>
+          <label class="dg-passo"><input type="radio" name="turRep" value="curso"> <span>Todas as turmas do mesmo curso</span></label>
+          <label class="dg-passo"><input type="radio" name="turRep" value="mod"> <span>Todas as turmas da mesma modalidade</span></label>
+        </fieldset>
         <p class="ch-aviso" id="turErro" role="alert" hidden></p>
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>Cancelar</button><button type="button" class="btn-pdf" id="turOk">Aplicar</button></div>
       </div>`;
@@ -259,13 +264,48 @@ function tur_editarCelula(chave, botao) {
         }
         [...new Set(alvos)].forEach(k => { if (estado === "livre") delete TUR.dados.celulas[k]; else TUR.dados.celulas[k] = { ...novo }; });
         TUR.sujo = true;
+        const rep = dlg.querySelector("[name=turRep]:checked")?.value || "";
         dlg.close();
+        if (rep) { tur_repetir([...new Set(alvos)], estado, novo, rep); return; }
         tur_render(TUR.salvos[tur_n(TUR.turma)]);
         document.querySelector(`[data-cel="${CSS.escape(chave)}"]`)?.focus();
         const st = document.getElementById("turStatus"); if (st) st.textContent = "Alterações ainda não salvas.";
     };
     mostrar();
     dlg.showModal();
+}
+
+// v27 (nº 256): a mesma alteração de horário em várias turmas, salvando cada uma (inclusive liberar)
+async function tur_repetir(chaves, estado, novo, escopo) {
+    const origem = TUR.turma, mod = tur_mod(origem);
+    const curso = typeof cur_daTurma === "function" ? cur_daTurma(origem)?.chave : null;
+    const alvos = tur_turmas().filter(t => t !== origem && (escopo === "mod" ? tur_mod(t) === mod : (curso ? cur_daTurma(t)?.chave === curso : tur_mod(t) === mod)));
+    const st = document.getElementById("turStatus");
+    if (!confirm(`Aplicar também em ${alvos.length} turma(s) e salvar todas agora (inclusive ${origem})?\n\n${alvos.join(", ")}`)) { tur_render(TUR.salvos[tur_n(origem)]); return; }
+    await tur_salvar();
+    const falhas = [];
+    for (const t of alvos) {
+        if (st) st.textContent = `Salvando ${t}…`;
+        const salvo = TUR.salvos[tur_n(t)];
+        const dados = salvo ? JSON.parse(JSON.stringify(salvo.dados || {})) : tur_vazio(t);
+        dados.celulas = dados.celulas || {};
+        // horários da turma de destino com o mesmo início (as planilhas podem ter textos diferentes)
+        const hs = tur_horarios(tur_mod(t));
+        chaves.forEach(k => {
+            const [dia, h] = k.split("|"); const ini = tur_min(h);
+            const hd = hs.find(x => tur_min(x) === ini) || h;
+            const kk = `${dia}|${hd}`;
+            if (estado === "livre") delete dados.celulas[kk]; else dados.celulas[kk] = { ...novo };
+        });
+        const r = await window.apiAreaRestrita?.("turmaSalvar", { periodo: TUR.periodo, turma: t, dados });
+        if (r && r.ok) TUR.salvos[tur_n(t)] = { turma: t, dados, atualizadoEm: new Date().toLocaleString("pt-BR"), por: window.sessaoRestrita?.()?.nome || "DAPE" };
+        else falhas.push(t);
+    }
+    tur_carregarBloqueios();
+    tur_render(TUR.salvos[tur_n(origem)]);
+    const msg = falhas.length ? `Aplicado em ${alvos.length - falhas.length + 1} turma(s). Falhou: ${falhas.join(", ")}.` : `Aplicado e salvo em ${alvos.length + 1} turma(s).`;
+    const st2 = document.getElementById("turStatus"); if (st2) st2.textContent = msg;
+    window.avisarLeitor?.(msg);
 }
 
 async function tur_salvar() {
