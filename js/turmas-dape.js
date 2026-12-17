@@ -22,7 +22,8 @@ const TUR_DIAS_NOME = { SEG: "Segunda", TER: "Terça", QUA: "Quarta", QUI: "Quin
 const TUR_MOTIVOS = ["PPS (prática profissional supervisionada)", "Atendimento individual", "Reunião de servidores", "Horário especial", "Outro"];
 const TUR_ESTADOS = { livre: "Livre", fixa: "Aula fixa", bloqueado: "Bloqueado", dape: "Só com o DAPE" };
 const tur_esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const tur_n = t => (typeof normalizarTexto === "function" ? normalizarTexto(String(t || "")) : String(t || "").toUpperCase()).trim();
+const tur_limpo = t => String(t || "").replace(/\s*✓\s*$/, "").trim();   // v27.3 (nº 259): o "✓" da lista não é nome de turma
+const tur_n = t => (typeof normalizarTexto === "function" ? normalizarTexto(tur_limpo(t)) : tur_limpo(t).toUpperCase()).trim();
 const tur_data = br => { const m = String(br || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
 const tur_min = h => { const m = String(h || "").match(/(\d{1,2})[:h](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
 const tur_mod = turma => typeof evt_modalidadeDaTurma === "function" ? evt_modalidadeDaTurma(turma) : "INTEGRADO";
@@ -108,6 +109,7 @@ async function gerarTelaTurmasDape() {
 }
 
 function tur_abrirTurma(turma) {
+    turma = tur_limpo(turma);
     TUR.turma = turma;
     const salvo = TUR.salvos[tur_n(turma)];
     TUR.dados = salvo ? JSON.parse(JSON.stringify(salvo.dados || {})) : tur_vazio(turma);
@@ -147,7 +149,7 @@ function tur_render(salvo) {
         <label class="campo" for="turPeriodo"><span class="campo-rotulo">Período</span>
           <select id="turPeriodo">${tur_periodos().map(p => `<option${p === periodo ? " selected" : ""}>${p}</option>`).join("")}</select></label>
         <label class="campo" for="turTurma"><span class="campo-rotulo">Turma</span>
-          <select id="turTurma">${tur_turmas().map(t => `<option${t === turma ? " selected" : ""}${TUR.salvos[tur_n(t)] ? ' data-salva="1"' : ""}>${tur_esc(t)}${TUR.salvos[tur_n(t)] ? " ✓" : ""}</option>`).join("")}</select></label>
+          <select id="turTurma">${tur_turmas().map(t => `<option value="${tur_esc(t)}"${t === turma ? " selected" : ""}${TUR.salvos[tur_n(t)] ? ' data-salva="1"' : ""}>${tur_esc(t)}${TUR.salvos[tur_n(t)] ? " ✓" : ""}</option>`).join("")}</select></label>
         <button type="button" class="btn-pdf" id="turSalvar">Salvar turma</button>
         <button type="button" class="btn-secundario" id="turCopiar">Copiar bloqueios e turno para outras turmas</button>
       </div>
