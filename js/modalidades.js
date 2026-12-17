@@ -25,7 +25,7 @@ let DADOS_MOD = {};               // chave → linhas da planilha de horário
 let MOD_TAB = null;               // linhas da aba MODALIDADES (se existir)
 
 // chaves da planilha mestra que NÃO são planilhas de horário
-const MOD_OUTRAS = /^(PROFESSORES|INSTITUICAO|DATAS|FERIADOS.*|SABADOS.*|DESIGNACAO|EVENTOS|REGRAS|CURSOS|MARCACOES|MODALIDADES|AMBIENTES|AVISOS|MATRIZ_.*|ARQUIVO.*|TURMAS)$/;
+const MOD_OUTRAS = /^(PROFESSORES|INSTITUICAO|DATAS|FERIADOS.*|SABADOS.*|DESIGNACAO|EVENTOS|REGRAS|CURSOS|MARCACOES|MODALIDADES|AMBIENTES|AVISOS|MATRIZ.*|VERSOES|ACORDOS|REC_EXAME|EXPORTACOES|SUGESTOES|ARQUIVO.*|TURMAS)$/;   // v27.2: abas da geração de horário não são modalidade
 
 const mod_norm = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
 const mod_titulo = t => String(t || "").toLowerCase().replace(/(^|[\s_])(\S)/g, (m, e, c) => (e === "_" ? " " : e) + c.toUpperCase());
