@@ -3225,3 +3225,8 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 [data-theme="dark"] .gt-bloq { background: repeating-linear-gradient(45deg, #2a2a2a, #2a2a2a 6px, #333 6px, #333 12px); }
 [data-theme="dark"] .gt-vazio { color: #ccc; }
 [data-theme="dark"] .gt-card { background: #1c2420; }
+/* v27.4 (nº 260): grade com todas as turmas da modalidade */
+.gt-grade-mod tbody th { position: sticky; left: 0; background: var(--surface, #fff); z-index: 1; }
+.gt-grade-mod thead th { position: sticky; top: 0; z-index: 2; }
+.gt-grade-mod .gt-mod-dia th { background: var(--cabecalho-tabela, #1f7a3a); color: #fff; text-align: left; font-weight: bold; }
+.gt-grade-mod .gt-aula { font-size: .72rem; }
