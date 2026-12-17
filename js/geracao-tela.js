@@ -219,22 +219,34 @@ function gt_linhasHorario() {
 // v27.4 (nº 260): todas as turmas da modalidade numa grade só, como na aba Horários
 function gt_gradeModalidade(mod) {
     const R = GT.R;
-    const turmas = Object.keys(R.E.turmas).filter(t => R.E.turmas[t].mod === mod).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    // ordem das turmas = ordem das colunas na planilha de horário da modalidade (igual à aba Horários)
+    const daPlanilha = ((typeof DADOS_MOD !== "undefined" && DADOS_MOD[mod]?.[0]) || []).slice(2).map(x => String(x || "").trim()).filter(Boolean);
+    const nossas = Object.keys(R.E.turmas).filter(t => R.E.turmas[t].mod === mod);
+    const turmas = daPlanilha.filter(t => nossas.includes(t)).concat(nossas.filter(t => !daPlanilha.includes(t)).sort((a, b) => a.localeCompare(b, "pt-BR")));
     const slots = (R.E.slots[mod] || []).slice().sort((a, b) => a.ini - b.ini);
     const cel = {};
     R.blocos.forEach(b => {
         const p = R.S.colocado[b.id]; if (!p) return;
         b.turmas.forEach((t, i) => { if (R.E.turmas[t]?.mod !== mod) return; p.slots.forEach(sl => { cel[`${t}|${p.dia}|${sl.ini}`] = { b, disc: b.discs[i] }; }); });
     });
-    const cab = turmas.map(t => `<th scope="col">${gt_esc(t)}</th>`).join("");
+    // 1ª linha do cabeçalho: curso (agrupando as turmas seguidas do mesmo curso); 2ª: turma abreviada
+    const info = t => (typeof cur_daTurma === "function" && cur_daTurma(t)) || null;
+    const grupos = [];
+    turmas.forEach(t => { const c = info(t); const k = c ? c.chave : ""; const g = grupos[grupos.length - 1]; if (g && g.k === k) g.n++; else grupos.push({ k, nome: c ? c.chave : "", c, n: 1 }); });
+    const rgb = a => a ? `rgb(${a.join(",")})` : "";
+    const cab1 = grupos.map(g => `<th scope="colgroup" colspan="${g.n}" class="gt-curso"${g.c ? ` style="--cur-claro:${rgb(g.c.claro)};--cur-escuro:${rgb(g.c.escuro)};--cur-forte:${rgb(g.c.forte)}"` : ""}>${gt_esc(g.nome)}</th>`).join("");
+    const abrev = t => typeof cur_abreviarTurma === "function" ? cur_abreviarTurma(t) : t;
+    const cab2 = turmas.map(t => `<th scope="col" title="${gt_esc(t)}">${gt_esc(abrev(t))}</th>`).join("");
     const corpo = GERM.DIAS.map(d => `<tr class="gt-mod-dia"><th scope="colgroup" colspan="${turmas.length + 1}">${GT_DIAS_NOME[d]}</th></tr>` + slots.map(sl => `<tr><th scope="row">${gt_esc(sl.h)}${sl.especial ? "<small>especial</small>" : sl.soPedido ? "<small>só pedido</small>" : ""}</th>${turmas.map(t => {
         const c = cel[`${t}|${d}|${sl.ini}`];
         const bloq = R.E.turmas[t].bloqueados.has(`${d}|${sl.h}`);
-        if (!c) return `<td class="${bloq ? "gt-bloq" : ""}">${bloq ? `<span class="gt-vazio">bloqueado</span>` : ""}</td>`;
+        if (!c) return `<td class="${bloq ? "gt-bloq" : ""}">${bloq ? `<span class="gt-vazio">bloq.</span>` : ""}</td>`;
         const extra = [c.b.juncao && c.b.juncao, c.b.anp && "ANP", !c.b.anp && c.b.amb].filter(Boolean).join(" · ");
         return `<td><button type="button" class="gt-aula${c.b.anp ? " gt-anp" : ""}" data-bloco="${c.b.id}" aria-label="${gt_esc(t)}, ${GT_DIAS_NOME[d]} ${gt_esc(sl.h)}: ${gt_esc(c.disc)}, ${gt_esc(gt_curto(c.b.prof))}. Mover">${gt_esc(c.disc)}<small>${gt_esc(gt_curto(c.b.prof))}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button></td>`;
     }).join("")}</tr>`).join("")).join("");
-    return `<div class="table-responsive" tabindex="0" aria-label="Horário gerado de todas as turmas: ${gt_esc(mod)}"><table class="gt-grade gt-grade-mod" style="min-width:${Math.max(760, 120 + turmas.length * 130)}px"><thead><tr><th scope="col">Horário</th>${cab}</tr></thead><tbody>${corpo}</tbody></table></div>`;
+    // sem barra de rolagem: a grade ocupa a largura da tela (uso no computador)
+    return `<div class="gt-grade-inteira" aria-label="Horário gerado de todas as turmas: ${gt_esc(mod)}"><table class="gt-grade gt-grade-mod"><colgroup><col class="gt-col-h">${turmas.map(() => "<col>").join("")}</colgroup>
+      <thead><tr><th scope="col" rowspan="2">Horário</th>${cab1}</tr><tr>${cab2}</tr></thead><tbody>${corpo}</tbody></table></div>`;
 }
 
 function gt_render() {
