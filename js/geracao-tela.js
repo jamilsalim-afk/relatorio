@@ -190,6 +190,7 @@ function gt_itens(visao) {
     const R = GT.R;
     if (visao === "turma") return Object.keys(R.E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
     if (visao === "professor") return [...new Set(R.E.linhas.map(l => l.professor))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (visao === "modalidade") return [...new Set(Object.values(R.E.turmas).map(t => t.mod))].sort((a, b) => mod_chaves().indexOf(a) - mod_chaves().indexOf(b));
     return Object.keys(R.E.ambientes).sort();
 }
 
@@ -215,12 +216,33 @@ function gt_linhasHorario() {
     return [...vistos.values()].sort((a, b) => a.ini - b.ini);
 }
 
+// v27.4 (nº 260): todas as turmas da modalidade numa grade só, como na aba Horários
+function gt_gradeModalidade(mod) {
+    const R = GT.R;
+    const turmas = Object.keys(R.E.turmas).filter(t => R.E.turmas[t].mod === mod).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const slots = (R.E.slots[mod] || []).slice().sort((a, b) => a.ini - b.ini);
+    const cel = {};
+    R.blocos.forEach(b => {
+        const p = R.S.colocado[b.id]; if (!p) return;
+        b.turmas.forEach((t, i) => { if (R.E.turmas[t]?.mod !== mod) return; p.slots.forEach(sl => { cel[`${t}|${p.dia}|${sl.ini}`] = { b, disc: b.discs[i] }; }); });
+    });
+    const cab = turmas.map(t => `<th scope="col">${gt_esc(t)}</th>`).join("");
+    const corpo = GERM.DIAS.map(d => `<tr class="gt-mod-dia"><th scope="colgroup" colspan="${turmas.length + 1}">${GT_DIAS_NOME[d]}</th></tr>` + slots.map(sl => `<tr><th scope="row">${gt_esc(sl.h)}${sl.especial ? "<small>especial</small>" : sl.soPedido ? "<small>só pedido</small>" : ""}</th>${turmas.map(t => {
+        const c = cel[`${t}|${d}|${sl.ini}`];
+        const bloq = R.E.turmas[t].bloqueados.has(`${d}|${sl.h}`);
+        if (!c) return `<td class="${bloq ? "gt-bloq" : ""}">${bloq ? `<span class="gt-vazio">bloqueado</span>` : ""}</td>`;
+        const extra = [c.b.juncao && c.b.juncao, c.b.anp && "ANP", !c.b.anp && c.b.amb].filter(Boolean).join(" · ");
+        return `<td><button type="button" class="gt-aula${c.b.anp ? " gt-anp" : ""}" data-bloco="${c.b.id}" aria-label="${gt_esc(t)}, ${GT_DIAS_NOME[d]} ${gt_esc(sl.h)}: ${gt_esc(c.disc)}, ${gt_esc(gt_curto(c.b.prof))}. Mover">${gt_esc(c.disc)}<small>${gt_esc(gt_curto(c.b.prof))}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button></td>`;
+    }).join("")}</tr>`).join("")).join("");
+    return `<div class="table-responsive" tabindex="0" aria-label="Horário gerado de todas as turmas: ${gt_esc(mod)}"><table class="gt-grade gt-grade-mod" style="min-width:${Math.max(760, 120 + turmas.length * 130)}px"><thead><tr><th scope="col">Horário</th>${cab}</tr></thead><tbody>${corpo}</tbody></table></div>`;
+}
+
 function gt_render() {
     const R = GT.R, res = GERM.resumo(R), alvo = document.getElementById("gtResultado");
     if (!alvo) return;
     const itens = gt_itens(GT.visao);
     if (!itens.includes(GT.item)) GT.item = itens[0] || "";
-    const linhas = gt_linhasHorario(), cel = gt_celulas();
+    const linhas = GT.visao === "modalidade" ? [] : gt_linhasHorario(), cel = GT.visao === "modalidade" ? {} : gt_celulas();
     const rotuloBloco = (b, i) => {
         const disc = b.discs[Math.max(0, b.turmas.indexOf(GT.item))] || b.discs[0];
         const extra = [b.juncao && `junção ${b.juncao}`, b.anp && "ANP", !b.anp && b.amb].filter(Boolean).join(" · ");
@@ -243,16 +265,16 @@ function gt_render() {
       ${R.divididos.length ? `<details class="dg-opcionais"><summary>Blocos divididos para caber (${R.divididos.length})</summary><ul>${R.divididos.map(b => `<li>${gt_esc(b.discs[0])} — ${gt_esc(b.turmas.join(" + "))}: ${b.k} aulas juntas não couberam e foram separadas.</li>`).join("")}</ul></details>` : ""}
       <h3 class="etp-sub">Horário gerado</h3>
       <div class="dg-topo">
-        <label class="campo" for="gtVisao"><span class="campo-rotulo">Ver por</span><select id="gtVisao">${[["turma", "Turma"], ["professor", "Professor"], ["ambiente", "Ambiente"]].map(([v, t]) => `<option value="${v}"${v === GT.visao ? " selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label class="campo" for="gtItem"><span class="campo-rotulo">${GT.visao === "turma" ? "Turma" : GT.visao === "professor" ? "Professor" : "Ambiente"}</span><select id="gtItem">${itens.map(i => `<option${i === GT.item ? " selected" : ""}>${gt_esc(i)}</option>`).join("")}</select></label>
+        <label class="campo" for="gtVisao"><span class="campo-rotulo">Ver por</span><select id="gtVisao">${[["turma", "Turma"], ["professor", "Professor"], ["ambiente", "Ambiente"], ["modalidade", "Todas as turmas (modalidade)"]].map(([v, t]) => `<option value="${v}"${v === GT.visao ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="campo" for="gtItem"><span class="campo-rotulo">${GT.visao === "turma" ? "Turma" : GT.visao === "professor" ? "Professor" : GT.visao === "modalidade" ? "Modalidade" : "Ambiente"}</span><select id="gtItem">${itens.map(i => `<option${i === GT.item ? " selected" : ""}>${gt_esc(i)}</option>`).join("")}</select></label>
       </div>
-      <div class="table-responsive" tabindex="0" aria-label="Horário gerado de ${gt_esc(GT.item)}"><table class="gt-grade"><thead><tr><th scope="col">Horário</th>${GERM.DIAS.map(d => `<th scope="col">${GT_DIAS_NOME[d]}</th>`).join("")}</tr></thead>
+      ${GT.visao === "modalidade" ? gt_gradeModalidade(GT.item) : `<div class="table-responsive" tabindex="0" aria-label="Horário gerado de ${gt_esc(GT.item)}"><table class="gt-grade"><thead><tr><th scope="col">Horário</th>${GERM.DIAS.map(d => `<th scope="col">${GT_DIAS_NOME[d]}</th>`).join("")}</tr></thead>
         <tbody>${linhas.map(s => `<tr><th scope="row">${gt_esc(s.h)}${s.especial ? "<small>especial</small>" : s.soPedido ? "<small>só pedido</small>" : ""}</th>${GERM.DIAS.map(d => {
             const l = cel[`${d}|${s.ini}`] || [];
             const vistos = new Set();
             const conteudo = l.filter(x => !vistos.has(x.b.id) && vistos.add(x.b.id)).map(x => rotuloBloco(x.b)).join("");
             return `<td class="${bloqueado(d, s.h) ? "gt-bloq" : ""}">${conteudo || (bloqueado(d, s.h) ? `<span class="gt-vazio">bloqueado</span>` : "")}</td>`;
-        }).join("")}</tr>`).join("")}</tbody></table></div>
+        }).join("")}</tr>`).join("")}</tbody></table></div>`}
       <h3 class="etp-sub">Aprovar</h3>
       ${GT.aprovado ? `<p class="dg-resumo" role="status"><span class="dg-selo dg-ok">Gravada</span> Versão ${gt_esc(GT.aprovado.versao)} na planilha MATRIZ, válida desde ${gt_esc(GT.aprovado.valido)} (${GT.aprovado.aulas} aulas).</p>` : `
       <p class="rad-nota">A matriz aprovada vai para a planilha MATRIZ com uma versão nova. As versões anteriores continuam guardadas. Copiar para as planilhas semanais é a Fase 3.</p>
