@@ -7,7 +7,7 @@
    Preenche, envia e pode editar até o prazo; recebe recibo por e-mail.
    13 seções; disciplinas e turmas NÃO entram (vêm da DESIGNACAO).
 
-   DAPE (Relatórios → "Demandas dos professores"): abre e fecha
+   DAPE (aba "Geração de horário" → etapa 1): abre e fecha
    períodos, vê quem enviou e quem falta, manda lembrete (com prévia),
    mapa de disponibilidade, choques de PRD/PGD, consolidado em PDF
    e em planilha (CSV). Motivo de saúde/pessoal: só o DAPE vê, e
@@ -172,9 +172,11 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
       <div class="a11y-corpo">
         ${alvo ? `<p class="rad-nota">Edição feita pelo DAPE (fica registrada com o seu nome). O professor não recebe e-mail.${d._origem ? ` Origem: ${dem_esc(d._origem)}.` : ""}</p>`
           : `<p class="rad-nota">${per?.aberto ? `Aberto até ${dem_esc(per.fecha)}. Você pode alterar até lá.` : "Período encerrado: só leitura."} Quanto mais você preencher, melhor o DAPE consegue montar o horário.</p>`}
-        ${alvo ? `<fieldset class="dem-sec"><legend>Só o DAPE vê: prioridade do PRD</legend>
-          <label class="campo-check"><input type="checkbox" id="dem_prdMax"${d.prdPrioridade === "MAXIMA" ? " checked" : ""}${soLeitura ? " disabled" : ""}> PRD com prioridade máxima: a 1ª opção nunca cede</label>
-          <p class="rad-nota">Não escreva o motivo aqui (pode ser dado sensível). O professor não vê esta marca.</p></fieldset>` : ""}
+        ${alvo ? `<fieldset class="dem-sec"><legend>Só o DAPE preenche: PRD rotativa ou fixa</legend>
+          <label class="campo" for="dem_prdAnt"><span class="campo-rotulo">PRD do ano passado (dia)</span>${`<select id="dem_prdAnt"${soLeitura ? " disabled" : ""}>${[["", "— não informado —"], ...DEM_OPC_PRD].map(([v, t]) => `<option value="${v}"${(d.prdAnterior || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select>`}</label>
+          <p class="rad-nota">PRD rotativa: o dia do ano passado não é repetido.</p>
+          <label class="campo-check"><input type="checkbox" id="dem_prdMax"${d.prdPrioridade === "MAXIMA" ? " checked" : ""}${soLeitura ? " disabled" : ""}> PRD fixa (documento da Direção Geral): a 1ª opção nunca cede e não roda</label>
+          <p class="rad-nota">Não escreva o motivo aqui (pode ser dado sensível). O professor não vê estes campos.</p></fieldset>` : ""}
         <form id="demForm" novalidate>${dem_formHTML(d, soLeitura)}</form>
         <div class="ch-aviso" id="demErro" role="alert" hidden></div>
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>${soLeitura ? "Fechar" : "Cancelar"}</button>
@@ -190,8 +192,8 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
         const dados = dem_lerForm(dlg), erros = dem_validar(dados, !!alvo), er = dlg.querySelector("#demErro");
         if (alvo && d._origem) dados._origem = d._origem;
         // nº 285: prioridade máxima do PRD (marcada só pelo DAPE; mantida quando o professor reenvia)
-        if (alvo) dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : "";
-        else if (d.prdPrioridade) dados.prdPrioridade = d.prdPrioridade;
+        if (alvo) { dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : ""; dados.prdAnterior = dlg.querySelector("#dem_prdAnt")?.value || ""; }
+        else { if (d.prdPrioridade) dados.prdPrioridade = d.prdPrioridade; if (d.prdAnterior) dados.prdAnterior = d.prdAnterior; }
         if (erros.length) { er.hidden = false; er.innerHTML = `<strong>Confira:</strong><ul>${erros.map(e => `<li>${dem_esc(e)}</li>`).join("")}</ul>`; er.scrollIntoView({ block: "nearest" }); return; }
         enviar.disabled = true; enviar.textContent = "Enviando…";
         const r = alvo ? await dem_api("demandaDapeSalvar", { periodo, siape: alvo.siape, dados }) : await dem_api("demandaSalvar", { periodo, dados });
@@ -275,7 +277,7 @@ function dem_renderPainel(box) {
       ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia com 3 ou mais pedidos na 1ª opção.</p>`}
       <h3 class="etp-sub">Respostas</h3>
       <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª e 2ª opção, dia inteiro)</th><th>PGD (dia inteiro)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
-        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD prioritário</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
+        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD fixa</span>` : ""}${x.dados.prdAnterior ? ` <span class="dg-selo">PRD ${dem_esc(dem_rotuloPrd(x.dados.prdAnterior))} no ano passado</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
           <td>${dem_esc(x.atualizadoEm || x.enviadoEm)}</td>
           <td>${dem_prdDias(x.dados.prd).map((p, i) => `${i + 1}ª ${dem_esc(dem_rotuloPrd(p))}`).join("<br>") || "—"}</td>
           <td>${dem_prdDias(x.dados.pgd).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
@@ -313,13 +315,18 @@ function dem_dialogoPeriodo(per) {
         <label class="campo" for="dpPer"><span class="campo-rotulo">Período</span><input id="dpPer" placeholder="${ano + 1}/1" value="${dem_esc(per?.periodo || "")}"></label>
         <label class="campo" for="dpAbre"><span class="campo-rotulo">Abre em</span><input id="dpAbre" inputmode="numeric" placeholder="dd/mm/aaaa" value="${dem_esc(per?.abre || "")}"></label>
         <label class="campo" for="dpFecha"><span class="campo-rotulo">Prazo final</span><input id="dpFecha" inputmode="numeric" placeholder="dd/mm/aaaa" value="${dem_esc(per?.fecha || "")}"></label>
+        <fieldset class="dem-sec"><legend>Dias sem PRD (para todos os professores)</legend>
+          <p class="rad-nota">Ex.: quarta-feira, dia da reunião de professores. Só a PRD fixa (determinação da Direção Geral) não segue esta regra.</p>
+          <div class="dem-dias-sem">${DEM_OPC_PRD.map(([d, n]) => `<label class="campo-check"><input type="checkbox" name="dpSemPrd" value="${d}"${String(per?.semPrd || "").split(/[;, ]+/).includes(d) ? " checked" : ""}> ${n}</label>`).join("")}</div>
+        </fieldset>
         <p class="ch-aviso" id="dpErro" role="alert" hidden></p>
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>Cancelar</button><button type="button" class="btn-pdf" id="dpSalvar">Salvar período</button></div>
       </div>`;
     dlg.querySelectorAll("[data-fechar]").forEach(b => b.onclick = () => dlg.close());
     dlg.querySelector("#dpSalvar").onclick = async () => {
         const v = id => dlg.querySelector(id).value.trim();
-        const r = await dem_api("demandaPeriodoSalvar", { periodo: v("#dpPer"), abre: v("#dpAbre"), fecha: v("#dpFecha") });
+        const semPrd = [...dlg.querySelectorAll("input[name=dpSemPrd]:checked")].map(c => c.value).join(";");
+        const r = await dem_api("demandaPeriodoSalvar", { periodo: v("#dpPer"), abre: v("#dpAbre"), fecha: v("#dpFecha"), obs: per?.obs || "", semPrd });
         if (!r || !r.ok) { const e = dlg.querySelector("#dpErro"); e.hidden = false; e.textContent = r?.erro || "Não foi possível salvar."; return; }
         DEM.periodoDape = v("#dpPer"); dlg.close(); gerarTelaDemandas();
     };
@@ -401,7 +408,7 @@ function exportarDemandasPDF() {
 }
 
 (function instalarDemandas() {
-    if (typeof dg_registrarTipo === "function") dg_registrarTipo("demandas", "Demandas dos professores (DAPE)", gerarTelaDemandas, exportarDemandasPDF);
+    // item AS (nº 290): esta tela saiu de Relatórios e foi para a aba "Geração de horário" (js/geracao-aba.js)
     const observar = () => {
         let antes = document.body.classList.contains("logado");
         new MutationObserver(() => {

@@ -3264,3 +3264,11 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 [data-theme="dark"] .saga-janela, [data-theme="dark"] .janela-rodape{ background:var(--surface); color:var(--text); }
 [data-contraste="alto"] .saga-janela, [data-contraste="alto"] .janela-rodape{ background:#000; color:#fff; border-color:#fff; }
 [data-contraste="alto"] .janela-fechar{ color:#fff; border-color:#fff; }
+
+/* nº 289: dias sem PRD no período */
+.dem-dias-sem{ display:flex; flex-wrap:wrap; gap:8px 16px; }
+
+/* item AS (nº 290): aba Geração de horário */
+.ger-controles{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.ger-controles .campo{ flex:1 1 280px; margin:0; }
+#geracaoCaixa{ margin-top:16px; }

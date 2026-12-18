@@ -137,11 +137,24 @@
     // regra de bronze = no mínimo 2 turnos livres no dia (no máximo 1 turno com aula).
     // Aceita o formato antigo "SEX-M" (vira "SEX").
     const diasDe = l => [...new Set((l || []).map(x => String(x || "").split("-")[0].trim().toUpperCase()).filter(Boolean))];
+    // nº 289: PRD ROTATIVA e PRD FIXA. O DAPE informa na ficha o PRD do ano passado
+    // (prdAnterior): esse dia sai das opções (rodízio). PRD fixa (prdPrioridade = MAXIMA,
+    // por determinação da Direção Geral) não roda. Dias sem PRD do período (ex.: quarta,
+    // reunião de professores) saem das opções de todos, menos da PRD fixa.
+    let SEM_PRD = [];
+    const ehFixa = dem => !!dem && dem.prdPrioridade === "MAXIMA";
     function prdDias(dem) {
-        if (!dem) return { p1: "", p2: "", g: "" };
-        if (!dem._dias) { const p = diasDe(dem.prd), g = diasDe(dem.pgd); dem._dias = { p1: p[0] || "", p2: p[1] || "", g: g.find(x => x !== p[0]) || "" }; }
+        if (!dem) return { p1: "", p2: "", g: "", pedidos: [], fora: [] };
+        if (!dem._dias) {
+            const p = diasDe(dem.prd), g = diasDe(dem.pgd), ant = diasDe([dem.prdAnterior])[0] || "";
+            const fora = ehFixa(dem) ? [] : p.map(d => d === ant ? { dia: d, motivo: "ROTATIVA" } : SEM_PRD.includes(d) ? { dia: d, motivo: "SEM_PRD" } : null).filter(Boolean);
+            const vale = p.filter(d => !fora.some(f => f.dia === d));
+            dem._dias = { p1: vale[0] || "", p2: vale[1] || "", g: g.find(x => x !== vale[0]) || "", pedidos: p, fora, ant };
+        }
         return dem._dias;
     }
+    // dia que pode ser PRD (para o 3º dia): não é PGD, nem dia sem PRD, nem o do ano passado
+    const podeSerPrd = (dem, x) => { const d = prdDias(dem); return x !== d.g && !SEM_PRD.includes(x) && (ehFixa(dem) || x !== d.ant); };
     // nº 284: quem vem primeiro no PRD são os EFETIVOS (1ª e 2ª opção sempre respeitadas);
     // os SUBSTITUTOS têm o PRD "em segundo plano": o SAGA pode mudar o dia deles (3º dia)
     const ehSubstituto = (dem, nome) => /SUBSTITUT|TEMPORARI/.test(norm(dem && dem.vinculo)) || /^SUBSTITUT/.test(norm(nome));
@@ -163,17 +176,60 @@
                 if (turnos.size <= 1) pgdBronze.push({ prof: pr, dia: d.g, turno: [...turnos][0] });
                 else cedidos.push({ prof: pr, tipo: "PGD", dia: d.g, blocos: aulasNo(pr, d.g) });
             }
-            if (d.p1 && oc(d.p1)) {
-                if (d.p2 && d.p2 !== d.g && !oc(d.p2)) segunda.push({ prof: pr, dia: d.p2 });
+            if ((d.p1 && oc(d.p1)) || (!d.p1 && d.pedidos.length)) {
+                if (d.p1 && d.p2 && d.p2 !== d.g && !oc(d.p2)) segunda.push({ prof: pr, dia: d.p2 });
                 else {
                     // nº 283: 3º dia de PRD, escolhido pelo SAGA (dia livre que não é o do PGD)
-                    const livre = DIAS.find(x => x !== d.g && x !== d.p1 && x !== d.p2 && !oc(x));
+                    const livre = DIAS.find(x => x !== d.p1 && x !== d.p2 && podeSerPrd(dem, x) && !oc(x));
                     if (livre) terceiro.push({ prof: pr, dia: livre });
-                    else cedidos.push({ prof: pr, tipo: "PRD", dia: d.p1, blocos: aulasNo(pr, d.p1) });
+                    else cedidos.push({ prof: pr, tipo: "PRD", dia: d.p1 || d.pedidos[0], blocos: aulasNo(pr, d.p1 || d.pedidos[0]) });
                 }
             }
         });
         return { cedidos, segunda, pgdBronze, terceiro };
+    }
+
+    // nº 289: parecer do PRD por professor (para apresentar aos professores)
+    const PARECER = {
+        FIXA: "Atendimento de PRD fixa, de acordo com parâmetros de projetos e determinação da Direção Geral.",
+        ROTATIVA: "PRD não atendida, conforme já acordado em reunião de professores: PRD rotativa. Para solicitar PRD fixa oficial, solicitar à Direção Geral a emissão de documento que determina PRD fixa."
+    };
+    function parecerPrd(E, S) {
+        const out = [];
+        Object.entries(E.profs || {}).forEach(([pr, dem]) => {
+            if (!dem) return;
+            const d = prdDias(dem);
+            if (!d.pedidos.length) return;
+            const livre = x => x && !((S.prof[pr] || {})[x] || []).length;
+            const nome = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
+            let dia = "", situacao = "", texto = "";
+            if (ehFixa(dem)) {
+                dia = d.pedidos[0];
+                situacao = livre(dia) ? "PRD fixa atendida" : "PRD fixa NÃO atendida (rever)";
+                texto = PARECER.FIXA;
+            } else {
+                dia = livre(d.p1) ? d.p1 : (d.p2 && livre(d.p2)) ? d.p2 : (DIAS.find(x => podeSerPrd(dem, x) && livre(x)) || "");
+                const ordem = d.pedidos.indexOf(dia);
+                // por que a(s) opção(ões) anterior(es) não valeram
+                const porque = d.pedidos.slice(0, ordem < 0 ? d.pedidos.length : ordem).map(x => {
+                    const f = d.fora.find(y => y.dia === x);
+                    return f ? f.motivo : "OCUPADO";
+                });
+                if (!dia) { situacao = "Sem dia de PRD (rever)"; texto = "Não foi possível deixar um dia livre para a PRD. O DAPE vai rever."; }
+                else if (ordem === 0) { situacao = "Atendida na 1ª opção"; texto = `PRD atendida conforme a 1ª opção (${nome[dia]}).`; }
+                else {
+                    situacao = ordem === 1 ? "Atendida na 2ª opção" : `PRD em outro dia (${nome[dia]})`;
+                    const partes = [];
+                    if (porque.includes("ROTATIVA")) partes.push(PARECER.ROTATIVA);
+                    if (porque.includes("SEM_PRD")) partes.push("Opção pedida em dia sem PRD (reunião de professores).");
+                    if (porque.includes("OCUPADO")) partes.push("A opção pedida não coube na montagem do horário.");
+                    partes.push(ordem === 1 ? `PRD atendida conforme a 2ª opção (${nome[dia]}).` : `PRD definida pelo DAPE: ${nome[dia]}.`);
+                    texto = partes.join(" ");
+                }
+            }
+            out.push({ prof: pr, pedidos: d.pedidos, anterior: d.ant, fixa: ehFixa(dem), dia, situacao, texto });
+        });
+        return out.sort((a, b) => a.prof.localeCompare(b.prof, "pt-BR"));
     }
 
     /* ---------- regras de ouro ---------- */
@@ -217,11 +273,13 @@
             }
             // nº 282/283 (ouro): o professor com PRD sempre fica com um dia inteiro livre
             // (1ª opção, 2ª opção ou um 3º dia escolhido pelo SAGA), fora o dia do PGD
-            if (!E._fixando && prdDias(dem).p1 && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
+            if (!E._fixando && prdDias(dem).pedidos.length && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
             // PGD, regra de bronze: no dia do PGD, aula em 1 turno só (sobram 2 turnos livres)
             if (!E._relax && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
         }
         // horário a evitar (ex.: sexta à noite do Superior): sem bloco de 3 e no máximo 2 aulas do professor
+        // ANP (nº 289): vai para o dia/turno da regra GERAR_ANP (ex.: sexta à noite); só sai no último recurso
+        if (b.anp && !E._relax) { const pf = E.anpPref(b.turmas[0]); if (pf.length && !pf.includes(`${dia}-${p.turno}`)) return "ANP fora do dia definido na regra"; }
         if (!b.anp && E.evitar(b.turmas[0]).includes(`${dia}-${p.turno}`)) {
             if (b.k >= 3) return "bloco de 3 no horário a evitar";
             const ja = oc.filter(x => x.turno === p.turno && !x.anp).length;
@@ -256,8 +314,8 @@
     const oc0 = (S, pr, dia) => ((S.prof[pr] || {})[dia] || []).length;
     // depois de usar o dia "dia", sobra algum dia inteiro livre para o PRD (fora o PGD)?
     function diaLivreSobra(E, S, pr, dia) {
-        const g = prdDias(E.profs[pr]).g;
-        return DIAS.some(x => x !== dia && x !== g && !oc0(S, pr, x));
+        const dem = E.profs[pr];
+        return DIAS.some(x => x !== dia && podeSerPrd(dem, x) && !oc0(S, pr, x));
     }
     /* ---------- pontos (quanto menor, melhor) ---------- */
     function pontos(E, S, b, p) {
@@ -292,7 +350,7 @@
         // poucos dias e poucas noites por professor
         const ocDia = (S.prof[b.prof] || {})[dia] || [];
         // professor em poucos dias; 1 aula sozinha num dia novo custa mais
-        if (!ocDia.length) s += 30 + (n === 1 ? 40 : 0);
+        if (!ocDia.length && !b.anp) s += 30 + (n === 1 ? 40 : 0);   // ANP não conta como ida à escola (nº 289)
         if (p.turno === "N" && !ocDia.some(x => x.turno === "N")) s += 25;
         // janelas (buracos) na turma e no professor, no turno
         const buraco = (lista, ini, fim) => {
@@ -353,15 +411,16 @@
     function diasUmaAula(E, S, blocos) {
         const out = [];
         Object.entries(S.prof).forEach(([pr, ds]) => {
-            const tot = Object.values(ds).reduce((a, l) => a + l.length, 0);
+            const pres = l => l.filter(x => !x.anp);   // ANP não é ida à escola (nº 289)
+            const tot = Object.values(ds).reduce((a, l) => a + pres(l).length, 0);
             if (tot < 2) return;   // professor com 1 aula na semana: não tem como
-            Object.entries(ds).forEach(([dia, l]) => { if (l.length === 1) out.push({ prof: pr, dia, bid: l[0].bid }); });
+            Object.entries(ds).forEach(([dia, l]) => { const q = pres(l); if (q.length === 1) out.push({ prof: pr, dia, bid: q[0].bid }); });
         });
         return out;
     }
     // arrumação final: tira o professor de dias com 1 aula só (muda a aula de dia ou traz outra para junto)
     function consolidar(E, S, blocos, nivel) {
-        const pode = o => o && !o.fixo && nivel(o) !== 0;
+        const pode = o => o && !o.fixo && !o.anp && nivel(o) !== 0;   // ANP fica no dia da regra (nº 289)
         for (let volta = 0; volta < 3; volta++) {
             const lista = diasUmaAula(E, S, blocos);
             if (!lista.length) return;
@@ -528,6 +587,9 @@
     /* ---------- entrada pública ---------- */
     function prepararEntrada(E) {
         E.regras = E.regras || {};
+        // nº 289: dias sem PRD do período (ex.: quarta, reunião) e limpeza das contas guardadas
+        SEM_PRD = diasDe(E.regras.semPrd || []);
+        Object.values(E.profs || {}).forEach(d => { if (d) { delete d._dias; delete d._ouro; } });
         // índice das sugestões por professor: "DIA|HORARIO|TURMA"
         E.sugIdx = {};
         // aulas fixas: sugestões que trazem a disciplina (prof|turma|disciplina → dia → inícios)
@@ -631,7 +693,7 @@
         return out;
     }
 
-    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, diasUmaAula };
+    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, parecerPrd, diasUmaAula };
     if (typeof module !== "undefined" && module.exports) module.exports = API;
     else raiz.GERM = API;
 })(typeof window !== "undefined" ? window : globalThis);

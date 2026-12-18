@@ -49,6 +49,7 @@
   <symbol id="i-laboratorios" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
   <symbol id="i-estatisticas" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
   <symbol id="i-relatorios" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-geracao" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M8 13h3v3H8zM13 13h3v3h-3z"/></symbol>
   <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
   <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
@@ -136,6 +137,7 @@
   <button class="tab" id="aba-laboratorios" type="button" role="tab" aria-selected="false" aria-controls="laboratorios" tabindex="-1" onclick="abrirAba('laboratorios',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-laboratorios"/></svg><span>Laboratórios</span></button>
   <button class="tab" id="aba-estatisticas" type="button" role="tab" aria-selected="false" aria-controls="estatisticas" tabindex="-1" onclick="abrirAba('estatisticas',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-estatisticas"/></svg><span>Estatísticas</span></button>
   <button class="tab" id="aba-relatorios" data-restrito hidden type="button" role="tab" aria-selected="false" aria-controls="relatorios" tabindex="-1" onclick="abrirAba('relatorios',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-relatorios"/></svg><span>Relatórios</span></button>
+  <button class="tab" id="aba-geracao" data-restrito data-dape hidden type="button" role="tab" aria-selected="false" aria-controls="geracao" tabindex="-1" onclick="abrirAba('geracao',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-geracao"/></svg><span>Geração de horário</span></button>
   <button class="tab" id="aba-dashboard" type="button" role="tab" aria-selected="false" aria-controls="dashboard" tabindex="-1" onclick="abrirAba('dashboard',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-dashboard"/></svg><span>Dashboard</span></button>
   <button class="tab" id="aba-informacoes" type="button" role="tab" aria-selected="false" aria-controls="informacoes" tabindex="-1" onclick="abrirAba('informacoes',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><span>Informações</span></button>
   <button class="tab" id="aba-solicitacoes" data-restrito hidden type="button" role="tab" aria-selected="false" aria-controls="solicitacoes" tabindex="-1" onclick="abrirAba('solicitacoes',this)"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-solicitar"/></svg><span>Solicitações</span><span class="selo" hidden></span></button>
@@ -146,6 +148,24 @@
 <main class="content" id="conteudo" tabindex="-1">
 
 <!-- DASHBOARD -->
+<section id="geracao" class="tab-content" role="tabpanel" aria-labelledby="aba-geracao" tabindex="-1">
+<div class="estatistica-header">
+  <h1>Geração de horário</h1>
+  <p>Só o DAPE. Siga as etapas: demandas dos professores, particularidades das turmas, conferência e geração da matriz.</p>
+</div>
+<div class="header-sticky"><div class="controls-card ger-controles">
+  <label class="campo" for="selectEtapaGeracao"><span class="campo-rotulo">Etapa</span>
+    <select id="selectEtapaGeracao" onchange="ger_abrirEtapa()">
+      <option value="demandas">1. Demandas dos professores</option>
+      <option value="turmasDape">2. Particularidades das turmas e matriz</option>
+      <option value="geracao">3. Conferência antes de gerar</option>
+      <option value="gerador">4. Gerar a matriz</option>
+    </select></label>
+  <button type="button" class="btn-pdf" id="btnGeracaoPdf" onclick="ger_baixarPdf()"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>Baixar PDF</span></button>
+</div></div>
+<div id="geracaoCaixa"></div>
+</section>
+
 <section id="dashboard" class="tab-content" role="tabpanel" aria-labelledby="aba-dashboard" tabindex="-1">
   <div id="dashboardContent"></div>
 </section>
@@ -2065,6 +2085,7 @@ esconderLoaderAbas();
 <script src="js/geracao-conferencia.js"></script>
 <script src="js/geracao-motor.js"></script>
 <script src="js/geracao-tela.js"></script>
+<script src="js/geracao-aba.js"></script>
 <script src="js/memo.js"></script>
 </body>
 </html>

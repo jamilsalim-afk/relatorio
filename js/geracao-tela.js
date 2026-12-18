@@ -1,6 +1,6 @@
 /* =====================================================
    geracao-tela.js — GERAR A MATRIZ (v27, item AQ – Fase 2)
-   Relatórios → "Geração de horário: gerar matriz (DAPE)"
+   Aba "Geração de horário" → etapa 4 (item AS, nº 290)
 
    Junta os dados do SAGA (designação, demandas do período, AMBIENTES,
    particularidades e bloqueios das turmas, REGRAS GERAR_*, SUGESTOES,
@@ -77,7 +77,7 @@ async function gt_montarEntrada() {
     const porNome = {};
     (dem && dem.ok ? dem.demandas : []).forEach(x => {
         const d = x.dados || {};
-        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia, vinculo: d.vinculo || "", prdPrioridade: d.prdPrioridade || "" };
+        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia, vinculo: d.vinculo || "", prdPrioridade: d.prdPrioridade || "", prdAnterior: d.prdAnterior || "" };
     });
     const profs = {};
     linhas.forEach(l => { profs[l.professor] = porNome[gt_n(l.professor)] || porNome[gt_n(typeof obterNomeCompletoProfessor === "function" ? obterNomeCompletoProfessor(l.professor) : l.professor)] || null; });
@@ -97,7 +97,9 @@ async function gt_montarEntrada() {
     });
     const regras = { maxAulasDia: num("GERAR_PROF_MAX_AULAS_DIA"), jornadaMin: hm("GERAR_PROF_JORNADA_MAX"), interMin: hm("GERAR_PROF_INTERJORNADA"),
         maxTurnos: num("GERAR_PROF_MAX_TURNOS"), turmaMaxDia: num("GERAR_TURMA_MAX_AULAS_DIA"), discMaxDia: num("GERAR_DISCIPLINA_MAX_DIA"),
-        agrupar2: ger_regra("GERAR_AGRUPAR_2") || "", agrupar4: ger_regra("GERAR_AGRUPAR_4") || "", evitar, anp };
+        agrupar2: ger_regra("GERAR_AGRUPAR_2") || "", agrupar4: ger_regra("GERAR_AGRUPAR_4") || "", evitar, anp,
+        // nº 289: dias sem PRD do período (formulário do período, painel de demandas)
+        semPrd: String(((dem && dem.periodos) || []).find(x => x.periodo === GT.periodo)?.semPrd || "").split(/[;, ]+/).filter(Boolean) };
 
     // sugestões dos professores (do período) e acordos
     const sugestoes = (sug || []).slice(1).filter(l => !l[0] || String(l[0]).trim() === GT.periodo)
@@ -141,7 +143,7 @@ async function gerarTelaGerador() {
     const pers = [`${ano}/1`, `${ano}/2`];
     box.innerHTML = `
       <div class="rad-titulo"><strong>Geração de horário: gerar a matriz</strong> — ${gt_esc(GT.periodo)}</div>
-      <p class="rad-nota">Antes de gerar, use "Geração de horário: conferência (DAPE)". O gerador respeita as regras de ouro (professor, turma, quadra e laboratórios em um lugar só; "Não posso"; turnos e bloqueios das turmas; 2 turnos seguidos; jornada e descanso; limites por dia) e tenta atender PRD/PGD, sugestões dos professores e as preferências.</p>
+      <p class="rad-nota">Antes de gerar, confira a etapa 3 (Conferência antes de gerar). O gerador respeita as regras de ouro (professor, turma, quadra e laboratórios em um lugar só; "Não posso"; turnos e bloqueios das turmas; 2 turnos seguidos; jornada e descanso; limites por dia) e tenta atender PRD/PGD, sugestões dos professores e as preferências.</p>
       <div class="dg-topo gt-controles">
         <label class="campo" for="gtPer"><span class="campo-rotulo">Período</span><select id="gtPer">${pers.map(p => `<option${p === GT.periodo ? " selected" : ""}>${p}</option>`).join("")}</select></label>
         <label class="campo" for="gtModo"><span class="campo-rotulo">Modo</span><select id="gtModo">
@@ -284,6 +286,13 @@ function gt_render() {
           <span class="rad-nota">Motivo mais comum: ${gt_esc(x.motivo || "—")}</span> <button type="button" class="btn-secundario" data-encaixar="${x.b.id}">Procurar lugar</button></li>`).join("")}</ul>` : ""}
       ${cedidos.length ? `<details class="dg-opcionais"><summary>PRD/PGD que cederam (${cedidos.length}): não houve outro jeito</summary><ul>${cedidos.map(c => `<li>${gt_esc(c.prof)}: ${c.tipo} de ${nomeDia[c.dia]} com aula — ${c.blocos.map(b => `${gt_esc(b.discs[0])} (${gt_esc(b.turmas.join(" + "))}, ${nomeTurno[R.S.colocado[b.id].turno]}, ${b.k} aula${b.k > 1 ? "s" : ""})`).join("; ")}</li>`).join("")}</ul></details>` : ""}
       ${sitPrd.pgdBronze.length ? `<details class="dg-opcionais"><summary>PGD em 2 turnos livres (${sitPrd.pgdBronze.length}): o dia todo não foi possível</summary><ul>${sitPrd.pgdBronze.map(x => `<li>${gt_esc(x.prof)}: ${nomeDia[x.dia]}, aula só ${x.turno === "M" ? "de manhã" : x.turno === "T" ? "à tarde" : "à noite"}</li>`).join("")}</ul></details>` : ""}
+      ${(() => { const pa = GERM.parecerPrd(R.E, R.S); GT.parecer = pa; if (!pa.length) return "";
+        const nd = d => nomeDia[d] || "—";
+        return `<details class="dg-opcionais"><summary>Parecer do PRD por professor (${pa.length}): para apresentar aos professores</summary>
+        <p><button type="button" class="btn-secundario" id="gtParecerCsv">Baixar parecer (CSV)</button></p>
+        <div class="tabela-rolagem"><table class="dg-tabela"><thead><tr><th scope="col">Professor</th><th scope="col">Pediu</th><th scope="col">Ano passado</th><th scope="col">PRD</th><th scope="col">Parecer</th></tr></thead><tbody>
+        ${pa.map(x => `<tr><td>${gt_esc(x.prof)}${x.fixa ? " (PRD fixa)" : ""}</td><td>${x.pedidos.map((d, i) => `${i + 1}ª ${nd(d)}`).join("<br>")}</td><td>${nd(x.anterior)}</td><td><strong>${nd(x.dia)}</strong><br><small>${gt_esc(x.situacao)}</small></td><td>${gt_esc(x.texto)}</td></tr>`).join("")}
+        </tbody></table></div></details>`; })()}
       ${sitPrd.terceiro.length ? `<details class="dg-opcionais" open><summary>PRD em um 3º dia escolhido pelo SAGA (${sitPrd.terceiro.length}): apresentar ao professor</summary><p class="rad-nota">A 1ª e a 2ª opção não couberam; este é o dia inteiro livre que deixa as aulas mais bem encaixadas.</p><ul>${sitPrd.terceiro.map(x => { const d = GERM.prdDias(R.E.profs[x.prof]); return `<li>${gt_esc(x.prof)}: PRD na <strong>${nomeDia[x.dia]}</strong> (pediu ${nomeDia[d.p1] || "—"}${d.p2 ? ` e ${nomeDia[d.p2]}` : ""})</li>`; }).join("")}</ul></details>` : ""}
       ${sitPrd.segunda.length ? `<details class="dg-opcionais"><summary>PRD na 2ª opção (${sitPrd.segunda.length})</summary><ul>${sitPrd.segunda.map(x => `<li>${gt_esc(x.prof)}: PRD na ${nomeDia[x.dia]}</li>`).join("")}</ul></details>` : ""}
       ${diasUm.length ? `<details class="dg-opcionais"><summary>Professor com 1 aula só no dia (${diasUm.length}): não houve outro jeito</summary><ul>${diasUm.map(d => `<li>${gt_esc(d.prof)}: ${nomeDia[d.dia]}</li>`).join("")}</ul></details>` : ""}
@@ -311,6 +320,15 @@ function gt_render() {
     $("#gtVisao").onchange = e => { GT.visao = e.target.value; GT.item = ""; gt_render(); };
     $("#gtItem").onchange = e => { GT.item = e.target.value; gt_render(); };
     alvo.querySelectorAll("[data-bloco]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.bloco, b));
+    const bcsv = alvo.querySelector("#gtParecerCsv");
+    if (bcsv) bcsv.onclick = () => {
+        const nd = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
+        const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const linhas = [["Professor", "PRD fixa", "1ª opção", "2ª opção", "Ano passado", "PRD definida", "Situação", "Parecer"],
+            ...(GT.parecer || []).map(x => [x.prof, x.fixa ? "SIM" : "", nd[x.pedidos[0]] || "", nd[x.pedidos[1]] || "", nd[x.anterior] || "", nd[x.dia] || "", x.situacao, x.texto])];
+        const blob = new Blob(["\ufeff" + linhas.map(l => l.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Parecer PRD ${String(GT.periodo).replace("/", "-")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
     alvo.querySelectorAll("[data-encaixar]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.encaixar, b));
     if ($("#gtAprovar")) $("#gtAprovar").onclick = gt_aprovar;
     window.verificarRolagemTabelas?.();
@@ -405,5 +423,5 @@ function exportarGeradorPDF() {
 }
 
 (function instalarGerador() {
-    if (typeof dg_registrarTipo === "function") dg_registrarTipo("gerador", "Geração de horário: gerar matriz (DAPE)", gerarTelaGerador, exportarGeradorPDF);
+    // item AS (nº 290): esta tela saiu de Relatórios e foi para a aba "Geração de horário" (js/geracao-aba.js)
 })();

@@ -77,7 +77,7 @@ const ABAS = {
   // v25: particularidades e matriz das turmas (item Q), demandas dos professores (item N), pareceres de diários (item L)
   Turmas: ["Período", "Turma", "Dados", "Atualizado em", "Por"],
   Demandas: ["Período", "SIAPE", "Nome", "Dados", "Enviado em", "Atualizado em"],
-  PeriodosDemanda: ["Período", "Abre", "Fecha", "Observação"],
+  PeriodosDemanda: ["Período", "Abre", "Fecha", "Observação", "Dias sem PRD"],
   Pareceres: ["Data e hora", "Enviado por", "Professor", "Diários", "Pendências", "Destinatários"],
   // v26: Caderno do DAPE (item S, só o DAPE) e Mural de avisos (item AA)
   Caderno: ["ID", "Tipo", "Assunto", "Professor", "Turma", "Início", "Fim", "Situação", "Texto", "Criado em", "Criado por", "Atualizado em"],
@@ -1464,7 +1464,7 @@ function periodosDemanda_() {
   return linhas_("PeriodosDemanda").filter(r => periodoValido_(r["Período"])).map(r => {
     const abre = dataBr_(r["Abre"]), fecha = dataBr_(r["Fecha"]);
     const aberto = !!(abre && fecha && hoje >= abre && hoje <= fecha);
-    return { periodo: r["Período"], abre: r["Abre"], fecha: r["Fecha"], obs: r["Observação"] || "", aberto,
+    return { periodo: r["Período"], abre: r["Abre"], fecha: r["Fecha"], obs: r["Observação"] || "", semPrd: String(r["Dias sem PRD"] || ""), aberto,
       situacao: aberto ? "Aberto" : (abre && hoje < abre ? "Ainda não abriu" : "Encerrado") };
   });
 }
@@ -1613,10 +1613,13 @@ function demandaPeriodoSalvar_(p, u) {
   if (dataBr_(p.fecha) < dataBr_(p.abre)) return { ok: false, erro: "O prazo final é antes da abertura." };
   const aba = abaGarantida_("PeriodosDemanda");
   const r = linhas_("PeriodosDemanda").find(x => x["Período"] === per);
-  const linha = [per, p.abre, p.fecha, texto_(p.obs || "", 300)];
-  if (r) aba.getRange(r._linha, 1, 1, 4).setValues([linha]); else aba.appendRow(linha);
+  // nº 289: 5ª coluna "Dias sem PRD" (ex.: QUA; reunião de professores)
+  const semPrd = String(p.semPrd || "").toUpperCase().split(/[;, ]+/).filter(d => ["SEG", "TER", "QUA", "QUI", "SEX"].includes(d)).join(";");
+  if (aba.getRange(1, 5).getValue() !== "Dias sem PRD") aba.getRange(1, 5).setValue("Dias sem PRD");
+  const linha = [per, p.abre, p.fecha, texto_(p.obs || "", 300), semPrd];
+  if (r) aba.getRange(r._linha, 1, 1, 5).setValues([linha]); else aba.appendRow(linha);
   aba.getRange(2, 1, Math.max(1, aba.getLastRow() - 1), 3).setNumberFormat("@");
-  registrarLog_(u.siape, u.nome, "PERÍODO DE DEMANDAS", `${per}: ${p.abre} a ${p.fecha}`);
+  registrarLog_(u.siape, u.nome, "PERÍODO DE DEMANDAS", `${per}: ${p.abre} a ${p.fecha}${semPrd ? `; sem PRD: ${semPrd}` : ""}`);
   return { ok: true, periodos: periodosDemanda_() };
 }
 

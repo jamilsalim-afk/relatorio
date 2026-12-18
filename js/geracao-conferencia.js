@@ -1,6 +1,6 @@
 /* =====================================================
    geracao-conferencia.js — GERAÇÃO DE HORÁRIO, FASE 1 (v27, item AP)
-   Relatórios → "Geração de horário: conferência (DAPE)"
+   Aba "Geração de horário" → etapa 3 (item AS, nº 290)
 
    Antes de gerar, confere se os dados estão prontos e faz as contas:
    • DESIGNACAO (professor, turma, CH, AMBIENTE, JUNCAO, SEPARAR, ANP)
@@ -262,5 +262,5 @@ function exportarConferenciaPDF() {
 }
 
 (function instalarConferenciaGeracao() {
-    if (typeof dg_registrarTipo === "function") dg_registrarTipo("geracao", "Geração de horário: conferência (DAPE)", gerarTelaConferencia, exportarConferenciaPDF);
+    // item AS (nº 290): esta tela saiu de Relatórios e foi para a aba "Geração de horário" (js/geracao-aba.js)
 })();

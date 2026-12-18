@@ -2,7 +2,7 @@
    turmas-dape.js — PARTICULARIDADES E MATRIZ DAS TURMAS
    (v25, item Q: pedidos nº 149 a 152; só o DAPE edita)
 
-   Relatórios → "Turmas: particularidades e matriz (DAPE)"
+   Aba "Geração de horário" → etapa 2 (item AS)
    Por período (2027/1, 2027/2…) e por turma:
    • identificação (nome no SAGA, código SUAP, curso, série, turno…)
    • matriz dias × horários (horários tirados da planilha de horário):
@@ -404,7 +404,7 @@ function exportarTurmaPDF() {
 }
 
 (function instalarTurmasDape() {
-    if (typeof dg_registrarTipo === "function") dg_registrarTipo("turmasDape", "Turmas: particularidades e matriz (DAPE)", gerarTelaTurmasDape, exportarTurmaPDF);
+    // item AS (nº 290): esta tela saiu de Relatórios e foi para a aba "Geração de horário" (js/geracao-aba.js)
     // bloqueios públicos: lidos uma vez depois que o site abre (sem login)
     const iniciar = () => setTimeout(() => tur_carregarBloqueios().then(() => {
         if (TUR.bloqueios.length && typeof renderizarTabela === "function" && document.getElementById("apenasVagas")?.checked) renderizarTabela();

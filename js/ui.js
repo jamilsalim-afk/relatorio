@@ -28,13 +28,15 @@
         laboratorios: { nome: "Laboratórios", icone: "laboratorios" },
         estatisticas: { nome: "Estatísticas", icone: "estatisticas" },
         relatorios:   { nome: "Relatórios",   icone: "relatorios" },
+        geracao:      { nome: "Geração de horário", icone: "geracao" },
         dashboard:    { nome: "Dashboard",    icone: "dashboard" },
         informacoes:  { nome: "Informações",  icone: "info" },
         solicitacoes: { nome: "Solicitações", icone: "solicitar" }
     };
 
     // seções que exigem login (area-restrita.js)
-    const RESTRITAS = ["professores", "relatorios", "solicitacoes"];
+    const RESTRITAS = ["professores", "relatorios", "solicitacoes", "geracao"];
+    const soDape = id => id !== "geracao" || (typeof cob_ehDape === "function" && cob_ehDape());   // item AS
     const logado = () => document.body.classList.contains("logado");
 
     // no celular: 2 atalhos + Entrar/Solicitações + "Mais"
@@ -369,7 +371,7 @@
         const abrirFolha = () => {
             // seções: públicas + restritas (se logado)
             const outras = Object.keys(SECOES).filter(id =>
-                !NAV_INFERIOR.includes(id) && id !== "solicitacoes" && (logado() || !RESTRITAS.includes(id)));
+                !NAV_INFERIOR.includes(id) && id !== "solicitacoes" && (logado() || !RESTRITAS.includes(id)) && soDape(id));
             folha.querySelector(".folha-mais-secoes").innerHTML = outras.map(id => `
                 <button type="button" data-secao="${id}">
                     ${icone(SECOES[id].icone)}<span>${SECOES[id].nome}</span>
