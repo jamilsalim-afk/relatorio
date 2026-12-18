@@ -87,7 +87,9 @@
                 fecha();
             });
             dividir(resto, dem.agrup3, dem.agrup5, E.regras).forEach((k, n) => blocos.push({ ...base, id: id++, k, amb, anp: false, parte: n }));
-            for (let a = 0; a < anp; a++) blocos.push({ ...base, id: id++, k: 1, amb: "", anp: true, parte: 90 + a });
+            // nº 300: as aulas ANP da disciplina vão juntas, num bloco só (a mesma disciplina
+            // não pode aparecer duas vezes no dia; separadas, a 2ª ANP era jogada para outro dia)
+            if (anp) blocos.push({ ...base, id: id++, k: anp, amb: "", anp: true, parte: 90 });
             // junção com aulas diferentes: o que sobra de cada turma vira bloco próprio
             if (ehJ) ls.forEach(l => { const resto = l.aulas - comum; dividir(resto, dem.agrup3, dem.agrup5, E.regras).forEach((k, n) => blocos.push({ prof, juncao: "", turmas: [l.turma], discs: [l.disciplina], linhas: [l], separar, id: id++, k, amb: l.ambiente || "", anp: false, parte: 50 + n })); });
         });
@@ -255,13 +257,29 @@
         const pr = b.prof, dem = E.profs[pr] || null;
         const oc = (S.prof[pr] || {})[dia] || [];
         if (oc.some(x => x.ini < fim && ini < x.fim)) return "professor ocupado";
-        if (dem) {
+        // nº 300: ANP não é aula presencial: não segue "Não posso", 1ª/última aula, jornada,
+        // manhã e noite, máximo de aulas/turnos e descanso; e também não conta nessas regras
+        // para as aulas presenciais do professor. Choque de horário continua proibido.
+        const ocP = oc.filter(x => !x.anp);
+        if (dem && !b.anp) {
             const dv = (dem.disp || {})[`${dia}-${p.turno}`];
             if (dv && dv.v === "Não posso") return "professor marcou \"Não posso\"";
-            const pt = dem.pontas || [];
+        }
+        if (dem) {
+            const pt = b.anp ? [] : (dem.pontas || []);
             if (p.primeiro && pt.includes(`${dia}-${p.turno}-INI`)) return "professor não pode a 1ª aula";
             if (p.ultimo && pt.includes(`${dia}-${p.turno}-FIM`)) return "professor não pode a última aula";
             // PRD/PGD da 1ª escolha: regra de ouro (só cede no passo final, com aviso)
+            // nº 299 (item AY): horário especial por portaria — regra de ouro, nunca cede
+            const esp = dem.especial;
+            if (esp && esp.tipo) {
+                if ((esp.grade || {})[`${dia}-${p.turno}`] === false) return "horário especial (portaria): turno não permitido";
+                const hm = t => { const m = String(t || "").match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+                const de = hm(esp.de), ate = hm(esp.ateH);
+                if ((de != null && p.slots[0].ini < de) || (ate != null && p.slots[p.slots.length - 1].fim > ate)) return "horário especial (portaria): fora do horário";
+                const mx = +esp.maxTurnos || 0;
+                if (mx && new Set([...oc.map(x => x.turno), p.turno]).size > mx) return "horário especial (portaria): máximo de turnos no dia";
+            }
             const pdx = prdDias(dem), subst = ehSubstituto(dem, pr);
             if (pdx.p1 && !E._fixando) {
                 // nº 285: PRD com prioridade máxima (marcado pelo DAPE): a 1ª opção nunca cede
@@ -286,18 +304,20 @@
             const ja = oc.filter(x => x.turno === p.turno && !x.anp).length;
             if (ja + b.k > (R.evitarMaxProf || 2)) return "professor já tem 2 aulas no horário a evitar";
         }
-        const turnos = new Set(oc.map(x => x.turno)); turnos.add(p.turno);
-        if (turnos.has("M") && turnos.has("N")) return "manhã e noite no mesmo dia";
-        if (R.maxTurnos && turnos.size > R.maxTurnos) return "acima do máximo de turnos";
-        const todos = oc.concat([{ ini, fim }]);
-        const j0 = Math.min(...todos.map(x => x.ini)), j1 = Math.max(...todos.map(x => x.fim));
-        if (R.jornadaMin && j1 - j0 > R.jornadaMin) return "jornada acima do máximo";
-        if (R.maxAulasDia && !E._fixando && oc.length + b.k > R.maxAulasDia) return "professor no máximo de aulas do dia";   // aula fixa: o máximo não vale (nº 273)
-        if (R.interMin) {
-            const ant = dIdx > 0 ? (S.prof[pr] || {})[DIAS[dIdx - 1]] || [] : [];
-            if (ant.length && j0 + 1440 - Math.max(...ant.map(x => x.fim)) < R.interMin) return "interjornada (descanso) insuficiente";
-            const prox = dIdx < 4 ? (S.prof[pr] || {})[DIAS[dIdx + 1]] || [] : [];
-            if (prox.length && Math.min(...prox.map(x => x.ini)) + 1440 - j1 < R.interMin) return "interjornada (descanso) insuficiente";
+        if (!b.anp) {   // regras de presença do professor (nº 300)
+            const turnos = new Set(ocP.map(x => x.turno)); turnos.add(p.turno);
+            if (turnos.has("M") && turnos.has("N")) return "manhã e noite no mesmo dia";
+            if (R.maxTurnos && turnos.size > R.maxTurnos) return "acima do máximo de turnos";
+            const todos = ocP.concat([{ ini, fim }]);
+            const j0 = Math.min(...todos.map(x => x.ini)), j1 = Math.max(...todos.map(x => x.fim));
+            if (R.jornadaMin && j1 - j0 > R.jornadaMin) return "jornada acima do máximo";
+            if (R.maxAulasDia && !E._fixando && ocP.length + b.k > R.maxAulasDia) return "professor no máximo de aulas do dia";   // aula fixa: o máximo não vale (nº 273)
+            if (R.interMin) {
+                const ant = (dIdx > 0 ? (S.prof[pr] || {})[DIAS[dIdx - 1]] || [] : []).filter(x => !x.anp);
+                if (ant.length && j0 + 1440 - Math.max(...ant.map(x => x.fim)) < R.interMin) return "interjornada (descanso) insuficiente";
+                const prox = (dIdx < 4 ? (S.prof[pr] || {})[DIAS[dIdx + 1]] || [] : []).filter(x => !x.anp);
+                if (prox.length && Math.min(...prox.map(x => x.ini)) + 1440 - j1 < R.interMin) return "interjornada (descanso) insuficiente";
+            }
         }
         // ambiente exclusivo
         if (b.amb && !b.anp && E.ambientes[b.amb]?.exclusivo) {
@@ -342,7 +362,7 @@
         if (b.anp) {
             const prefs = E.anpPref(b.turmas[0]);
             const i = prefs.indexOf(chave);
-            s += i === 0 ? -30 : i > 0 ? -15 : 10;
+            s += i === 0 ? -80 : i > 0 ? -20 : 10;   // nº 300: 1ª preferência da regra (ex.: sexta à noite) pesa mais
         } else {
             if (E.evitar(b.turmas[0]).includes(chave)) s += 40 * n;
             if (b.amb && E.ambientes[b.amb]?.turno && E.ambientes[b.amb].turno !== p.turno) s += 10;
@@ -454,6 +474,47 @@
         }
     }
 
+    // nº 301: sexta à noite sem aula vaga: se ficou horário livre na 1ª preferência da ANP
+    // (ex.: sexta à noite) e há ANP da mesma turma na 2ª (sexta à tarde), traz para a noite;
+    // se o buraco for de 1 aula e só houver bloco de 2, troca com uma ANP de 1 que já está à noite
+    function noiteSemVaga(E, S, blocos) {
+        const anps = blocos.filter(b => b.anp && !b.juncao && S.colocado[b.id]);
+        const turmas = [...new Set(anps.map(b => b.turmas[0]))];
+        turmas.forEach(t => {
+            const pf = E.anpPref(t); if (pf.length < 2) return;
+            const [d1, t1] = pf[0].split("-");
+            for (let volta = 0; volta < 4; volta++) {
+                const fora = anps.filter(b => b.turmas[0] === t && pf.indexOf(`${S.colocado[b.id].dia}-${S.colocado[b.id].turno}`) !== 0)
+                    .sort((a, c) => c.k - a.k);
+                if (!fora.length) return;
+                let mudou = false;
+                for (const b of fora) {
+                    const antes = S.colocado[b.id];
+                    retirar(E, S, b);
+                    const c = candidatos(E, S, b).filter(x => x.p.dia === d1 && x.p.turno === t1);
+                    if (c.length) { colocar(E, S, b, c[0].p); mudou = true; break; }
+                    // troca: uma ANP menor que está à noite vai para o lugar desta
+                    const menores = anps.filter(o => o !== b && o.turmas[0] === t && o.k < b.k && S.colocado[o.id]?.dia === d1 && S.colocado[o.id]?.turno === t1);
+                    let feito = false;
+                    for (const o of menores) {
+                        const po = S.colocado[o.id]; retirar(E, S, o);
+                        const c2 = candidatos(E, S, b).filter(x => x.p.dia === d1 && x.p.turno === t1);
+                        if (c2.length) {
+                            colocar(E, S, b, c2[0].p);
+                            const c3 = candidatos(E, S, o).filter(x => pf.includes(`${x.p.dia}-${x.p.turno}`));
+                            if (c3.length) { colocar(E, S, o, c3[0].p); feito = true; break; }
+                            retirar(E, S, b);
+                        }
+                        colocar(E, S, o, po);
+                    }
+                    if (feito) { mudou = true; break; }
+                    colocar(E, S, b, antes);
+                }
+                if (!mudou) return;
+            }
+        });
+    }
+
     /* ---------- uma tentativa ---------- */
     function tentativa(E, blocosBase, rnd, fixas) {
         const blocos = blocosBase.slice();
@@ -491,7 +552,9 @@
             });
         }
         const folga = b => Math.min(...b.turmas.map(t => E._folga[t] ?? 99));
-        const ordem = blocos.filter(b => !S.colocado[b.id]).map(b => ({ b, o: [nivel(b), Math.min(folga(b), 12) * 2 + liberdade(b) / 25 + rnd() * 3, -b.k] }))
+        // nº 301: entre as ANP, as maiores (2 aulas) entram primeiro, para ficar à noite;
+        // as de 1 aula preenchem o que sobra e, se não couber, vão para a tarde
+        const ordem = blocos.filter(b => !S.colocado[b.id]).map(b => ({ b, o: [nivel(b), b.anp ? -b.k * 100 + rnd() : Math.min(folga(b), 12) * 2 + liberdade(b) / 25 + rnd() * 3, -b.k] }))
             .sort((x, y) => x.o[0] - y.o[0] || x.o[1] - y.o[1] || x.o[2] - y.o[2]).map(x => x.b);
         const escolher = b => {
             const c = candidatos(E, S, b);
@@ -576,6 +639,7 @@
             });
         }
         consolidar(E, S, blocos, nivel);
+        noiteSemVaga(E, S, blocos);
         let total = 0;
         blocos.forEach(b => { const p = S.colocado[b.id]; if (p) { retirar(E, S, b); total += pontos(E, S, b, p); colocar(E, S, b, p); } });
         S.diasUm = diasUmaAula(E, S, blocos);

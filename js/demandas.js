@@ -140,6 +140,9 @@ function dem_lerForm(dlg) {
     return d;
 }
 function dem_validar(d, peloDape) {
+    const esp = d.especial, hm = t => !t || /^\d{1,2}:\d{2}$/.test(t);
+    if (esp && (!hm(esp.de) || !hm(esp.ateH))) return ["Horário da portaria: use o formato 13:00."];
+    if (esp && esp.ate && !/^\d{2}\/\d{2}\/\d{4}$/.test(esp.ate)) return ["Vale até: use dd/mm/aaaa."];
     const erros = [];
     const turno = x => x ? x.split("-")[1] : "", dia = x => x ? x.split("-")[0] : "";
     if (!d.ciencia && !peloDape) erros.push("Marque a declaração da seção 13.");
@@ -150,6 +153,45 @@ function dem_validar(d, peloDape) {
     Object.entries(d.disp).forEach(([k, x]) => { if (x.v === "Não posso" && !x.motivo) erros.push(`Disponibilidade ${k.replace("-", " ")}: informe o motivo do "Não posso".`); });
     void turno; void dia;
     return erros;
+}
+
+/* ---------- nº 299 (item AY): horário especial por portaria (só o DAPE) ----------
+   Redução de carga horária, ADS (Ação de Desenvolvimento em Serviço) ou outro.
+   Grade dia × turno (pode dar aula / não pode), máximo de turnos por dia e,
+   quando a portaria traz horas, a faixa de horário. Sem campo de motivo. */
+const DEM_ESP_TIPOS = ["", "Redução de carga horária", "ADS (Ação de Desenvolvimento em Serviço)", "Outro"];
+function dem_htmlEspecial(e, soLeitura) {
+    const dis = soLeitura ? " disabled" : "";
+    const g = e.grade || {};
+    return `<fieldset class="dem-sec"><legend>Só o DAPE preenche: horário especial (portaria)</legend>
+      <p class="rad-nota">Para redução de carga horária ou ADS. O gerador segue a portaria acima de qualquer pedido. Não escreva o motivo.</p>
+      <div class="tur-grade-campos">
+        <label class="campo" for="dem_espTipo"><span class="campo-rotulo">Tipo</span><select id="dem_espTipo"${dis}>${DEM_ESP_TIPOS.map(t => `<option value="${t}"${(e.tipo || "") === t ? " selected" : ""}>${t || "— sem horário especial —"}</option>`).join("")}</select></label>
+        <label class="campo" for="dem_espPort"><span class="campo-rotulo">Nº da portaria</span><input id="dem_espPort" maxlength="60" value="${dem_esc(e.portaria || "")}"${dis}></label>
+        <label class="campo" for="dem_espAte"><span class="campo-rotulo">Vale até</span><input id="dem_espAte" inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10" value="${dem_esc(e.ate || "")}"${dis}></label>
+        <label class="campo" for="dem_espMax"><span class="campo-rotulo">Máximo de turnos por dia</span><select id="dem_espMax"${dis}>${[["", "Sem limite"], ["1", "1 turno"], ["2", "2 turnos"]].map(([v, t]) => `<option value="${v}"${String(e.maxTurnos || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="campo" for="dem_espDe"><span class="campo-rotulo">Horário da portaria: das (opcional)</span><input id="dem_espDe" placeholder="13:00" maxlength="5" value="${dem_esc(e.de || "")}"${dis}></label>
+        <label class="campo" for="dem_espAteH"><span class="campo-rotulo">às (opcional)</span><input id="dem_espAteH" placeholder="17:00" maxlength="5" value="${dem_esc(e.ateH || "")}"${dis}></label>
+      </div>
+      <div class="tabela-rolagem"><table class="dg-tabela dem-esp-grade"><caption>Pode dar aula (desmarque o que a portaria não permite)</caption>
+        <thead><tr><th scope="col">Dia</th>${[["M", "Manhã"], ["T", "Tarde"], ["N", "Noite"]].map(([, n]) => `<th scope="col">${n}</th>`).join("")}</tr></thead>
+        <tbody>${DEM_OPC_PRD.map(([d, n]) => `<tr><th scope="row">${n}</th>${["M", "T", "N"].map(t => `<td><input type="checkbox" id="dem_esp_${d}-${t}" aria-label="${n}, ${{ M: "manhã", T: "tarde", N: "noite" }[t]}: pode dar aula"${g[`${d}-${t}`] === false ? "" : " checked"}${dis}></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    </fieldset>`;
+}
+function dem_lerEspecial(dlg) {
+    const v = id => (dlg.querySelector("#" + id)?.value || "").trim();
+    const tipo = v("dem_espTipo");
+    if (!tipo) return null;
+    const grade = {};
+    DEM_OPC_PRD.forEach(([d]) => ["M", "T", "N"].forEach(t => { const c = dlg.querySelector(`#dem_esp_${d}-${t}`); if (c && !c.checked) grade[`${d}-${t}`] = false; }));
+    return { tipo, portaria: v("dem_espPort"), ate: v("dem_espAte"), maxTurnos: v("dem_espMax"), de: v("dem_espDe"), ateH: v("dem_espAteH"), grade };
+}
+function dem_seloEspecial(e) {
+    if (!e || !e.tipo) return "";
+    const m = String(e.ate || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const vencida = m && new Date(+m[3], +m[2] - 1, +m[1], 23, 59) < new Date();
+    const curto = /ADS/.test(e.tipo) ? "ADS" : /Redu/.test(e.tipo) ? "Redução de CH" : "Horário especial";
+    return ` <span class="dg-selo ${vencida ? "dg-alerta" : "dg-info"}">${curto}${e.portaria ? ` (portaria ${dem_esc(e.portaria)})` : ""}${vencida ? " — vencida" : ""}</span>`;
 }
 
 // alvo (v27, item AP): { siape, nome, dados } quando o DAPE edita a demanda de um professor
@@ -177,6 +219,7 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
           <p class="rad-nota">PRD rotativa: o dia do ano passado não é repetido.</p>
           <label class="campo-check"><input type="checkbox" id="dem_prdMax"${d.prdPrioridade === "MAXIMA" ? " checked" : ""}${soLeitura ? " disabled" : ""}> PRD fixa (documento da Direção Geral): a 1ª opção nunca cede e não roda</label>
           <p class="rad-nota">Não escreva o motivo aqui (pode ser dado sensível). O professor não vê estes campos.</p></fieldset>` : ""}
+        ${alvo ? dem_htmlEspecial(d.especial || {}, soLeitura) : ""}
         <form id="demForm" novalidate>${dem_formHTML(d, soLeitura)}</form>
         <div class="ch-aviso" id="demErro" role="alert" hidden></div>
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>${soLeitura ? "Fechar" : "Cancelar"}</button>
@@ -189,7 +232,10 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
     DEM_IMPED.forEach(([k]) => { const c = dlg.querySelector(`#dem_i_${k}`); if (c) c.onchange = () => { const t = dlg.querySelector(`#dem_ix_${k}`); t.hidden = !c.checked; if (c.checked) t.focus(); }; });
     const enviar = dlg.querySelector("#demEnviar");
     if (enviar) enviar.onclick = async () => {
-        const dados = dem_lerForm(dlg), erros = dem_validar(dados, !!alvo), er = dlg.querySelector("#demErro");
+        const dados = dem_lerForm(dlg);
+        // nº 299: horário especial (portaria) — só o DAPE grava; o professor não vê nem altera
+        if (alvo) { const e = dem_lerEspecial(dlg); if (e) dados.especial = e; } else if (d.especial) dados.especial = d.especial;
+        const erros = dem_validar(dados, !!alvo), er = dlg.querySelector("#demErro");
         if (alvo && d._origem) dados._origem = d._origem;
         // nº 285: prioridade máxima do PRD (marcada só pelo DAPE; mantida quando o professor reenvia)
         if (alvo) { dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : ""; dados.prdAnterior = [...dlg.querySelectorAll("input[name=dem_prdAnt]:checked")].map(c => c.value).join(";"); }
@@ -266,6 +312,7 @@ function dem_renderPainel(box) {
       </div>
       ${per ? `<p class="dg-resumo" role="status"><span class="dg-selo ${per.aberto ? "dg-ok" : "dg-info"}">${dem_esc(per.situacao)}</span> de ${dem_esc(per.abre)} a ${dem_esc(per.fecha)} ·
         <strong>${demandas.length}</strong> de ${professores.length} professores enviaram.</p>` : `<p class="ch-aviso">Nenhum período cadastrado. Use "Abrir ou alterar período" (ex.: 2027/2, de abril a maio de 2027).</p>`}
+      ${DEM.relatorioPrdAnt ? (() => { const r = DEM.relatorioPrdAnt; return `<div class="ch-aviso" role="status"><strong>Importação da PRD do ano passado (${dem_esc(r.em)}):</strong> ${r.ok} gravada(s)${r.iguais ? `; ${r.iguais} já estavam iguais` : ""}${r.erro.length ? `; não gravadas: ${dem_esc(r.erro.join(", "))}` : ""}${r.semDemanda.length ? `.<br>Sem demanda neste período ou com nome diferente (${r.semDemanda.length}): ${dem_esc(r.semDemanda.join(", "))}` : ""}.</div>`; })() : ""}
       ${faltam.length && per ? `<details class="dg-opcionais"><summary>Faltam ${faltam.length} professores</summary><ul>${faltam.map(f => `<li>${dem_esc(f.nome)}${f.temEmail ? "" : " (sem e-mail cadastrado)"}</li>`).join("")}</ul>
         ${per.aberto ? `<button type="button" class="btn-secundario" id="demLembrar">Enviar lembrete a quem falta</button>` : ""}</details>` : ""}
       ${demandas.length ? `
@@ -278,7 +325,7 @@ function dem_renderPainel(box) {
       ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia com 3 ou mais pedidos na 1ª opção.</p>`}
       <h3 class="etp-sub">Respostas</h3>
       <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª e 2ª opção, dia inteiro)</th><th>PGD (dia inteiro)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
-        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD fixa</span>` : ""}${x.dados.prdAnterior ? ` <span class="dg-selo">PRD no ano passado: ${dem_esc(String(x.dados.prdAnterior).split(/[;, ]+/).map(dem_rotuloPrd).join(", "))}</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
+        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD fixa</span>` : ""}${dem_seloEspecial(x.dados.especial)}${x.dados.prdAnterior ? ` <span class="dg-selo">PRD no ano passado: ${dem_esc(String(x.dados.prdAnterior).split(/[;, ]+/).map(dem_rotuloPrd).join(", "))}</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
           <td>${dem_esc(x.atualizadoEm || x.enviadoEm)}</td>
           <td>${dem_prdDias(x.dados.prd).map((p, i) => `${i + 1}ª ${dem_esc(dem_rotuloPrd(p))}`).join("<br>") || "—"}</td>
           <td>${dem_prdDias(x.dados.pgd).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
@@ -383,14 +430,24 @@ async function dem_importarPrdAnterior(arquivo) {
     const n = t => dem_semAcento(t).toUpperCase().replace(/\s+/g, " ").trim();
     const lista = (DEM.painel && DEM.painel.demandas) || [];
     const porNome = new Map(lista.map(x => [n(x.nome), x]));
+    // nº 295: nome igual; senão, todas as palavras do nome da tabela no nome da demanda
+    // (ou o contrário), ou o mesmo primeiro e último nome; só vale se achar um único
+    const pal = t => n(t).split(" ").filter(w => w.length > 2 && !["DOS", "DAS", "DES"].includes(w));
+    const achar = nome => {
+        const exato = porNome.get(n(nome)); if (exato) return exato;
+        const a = pal(nome);
+        const c = lista.filter(x => { const b = pal(x.nome); return a.every(w => b.includes(w)) || b.every(w => a.includes(w)) || (a[0] === b[0] && a[a.length - 1] === b[b.length - 1]); });
+        return c.length === 1 ? c[0] : null;
+    };
     const mudar = [], semDemanda = [];
     tab.filter(x => x.dias.length).forEach(x => {
-        const d = porNome.get(n(x.nome));
+        const d = achar(x.nome);
         if (!d) { semDemanda.push(x.nome); return; }
         const novo = x.dias.join(";");
         if (String(d.dados.prdAnterior || "") !== novo) mudar.push({ d, novo });
     });
-    if (!mudar.length) { alert(`Nada a gravar.${semDemanda.length ? `\nSem demanda no período (ficam de fora): ${semDemanda.join(", ")}.` : ""}`); return; }
+    DEM.relatorioPrdAnt = { ok: 0, erro: [], semDemanda, iguais: tab.filter(x => x.dias.length).length - semDemanda.length, em: new Date().toLocaleTimeString("pt-BR") };
+    if (!mudar.length) { const box0 = document.getElementById("resumoCH"); if (box0) dem_renderPainel(box0); alert(`Nada a gravar.${semDemanda.length ? `\nSem demanda no período (ficam de fora): ${semDemanda.join(", ")}.` : ""}`); return; }
     if (!confirm(`Gravar a PRD do ano passado em ${mudar.length} demanda(s) de ${DEM.periodoDape}?` + (semDemanda.length ? `\n\nSem demanda no período (ficam de fora): ${semDemanda.length}.` : ""))) return;
     let ok = 0; const erro = [];
     for (let i = 0; i < mudar.length; i++) {
@@ -401,6 +458,7 @@ async function dem_importarPrdAnterior(arquivo) {
         if (r && r.ok) { d.dados = { ...dados }; ok++; } else erro.push(d.nome);
     }
     saga_avisoCarga?.(`PRD do ano passado gravada em ${ok} demanda(s).`, false);
+    DEM.relatorioPrdAnt = { ok, erro, semDemanda, em: new Date().toLocaleTimeString("pt-BR") };
     alert(`Gravadas: ${ok}.` + (erro.length ? `\nNão gravadas: ${erro.join(", ")}.` : "") + (semDemanda.length ? `\nSem demanda no período (ficam de fora): ${semDemanda.join(", ")}.` : ""));
     const box = document.getElementById("resumoCH"); if (box) dem_renderPainel(box);
 }

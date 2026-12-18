@@ -77,7 +77,7 @@ async function gt_montarEntrada() {
     const porNome = {};
     (dem && dem.ok ? dem.demandas : []).forEach(x => {
         const d = x.dados || {};
-        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia, vinculo: d.vinculo || "", prdPrioridade: d.prdPrioridade || "", prdAnterior: d.prdAnterior || "" };
+        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia, vinculo: d.vinculo || "", prdPrioridade: d.prdPrioridade || "", prdAnterior: d.prdAnterior || "", especial: d.especial && d.especial.tipo ? { tipo: d.especial.tipo, grade: d.especial.grade || {}, maxTurnos: d.especial.maxTurnos || "", de: d.especial.de || "", ateH: d.especial.ateH || "" } : null };
     });
     const profs = {};
     linhas.forEach(l => { profs[l.professor] = porNome[gt_n(l.professor)] || porNome[gt_n(typeof obterNomeCompletoProfessor === "function" ? obterNomeCompletoProfessor(l.professor) : l.professor)] || null; });

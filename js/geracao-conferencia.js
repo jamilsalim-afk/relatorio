@@ -174,7 +174,11 @@ function ger_analisar(base) {
     const profs = Object.entries(carga).map(([nome, c]) => {
         const dd = demPorNome[ger_n(nome)] || demPorNome[ger_n(typeof obterNomeCompletoProfessor === "function" ? obterNomeCompletoProfessor(nome) : nome)] || null;
         let disp = 0, diasCom = new Set();
+        // nº 299: horário especial (portaria): turnos não permitidos saem; máximo de turnos por dia
+        const esp = dd && dd.especial && dd.especial.tipo ? dd.especial : null;
+        const porDia = {};
         GER_DIAS.forEach(dia => ["M", "T", "N"].forEach(t => {
+            if (esp && (esp.grade || {})[`${dia}-${t}`] === false) return;
             const aulasTurno = Math.max(0, ...[...c.mods].filter(Boolean).map(m => ger_horarios(m)[t].length));
             if (!aulasTurno) return;
             const k = `${dia}-${t}`;
@@ -182,8 +186,10 @@ function ger_analisar(base) {
             if (dd && String((dd.prd || [])[0] || "").split("-")[0] === dia) return;   // PRD = o dia todo, noite incluída (nº 271/273)
             // PGD (nº 274): no mínimo 2 turnos livres; aqui conta só o maior turno do dia
             if (dd && String((dd.pgd || [])[0] || "").split("-")[0] === dia) { if (t !== "M") return; const mx = Math.max(...["M", "T", "N"].map(tt => Math.max(0, ...[...c.mods].filter(Boolean).map(m => ger_horarios(m)[tt].length)))); disp += mx; diasCom.add(dia); return; }
+            if (esp && +esp.maxTurnos) { (porDia[dia] = porDia[dia] || []).push(aulasTurno); diasCom.add(dia); return; }
             disp += aulasTurno; diasCom.add(dia);
         }));
+        if (esp && +esp.maxTurnos) Object.values(porDia).forEach(l => { disp += l.sort((a, b) => b - a).slice(0, +esp.maxTurnos).reduce((a, b) => a + b, 0); });
         // no máximo 2 turnos por dia e o teto de aulas por dia
         const teto = Math.min(disp, diasCom.size * maxDiaProf);
         const folga = teto - c.aulas;
