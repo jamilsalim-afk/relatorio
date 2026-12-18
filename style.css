@@ -3272,3 +3272,6 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 .ger-controles{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
 .ger-controles .campo{ flex:1 1 280px; margin:0; }
 #geracaoCaixa{ margin-top:16px; }
+
+.dem-subsec{ border:0; padding:0; margin:0 0 8px; }
+.dem-subsec legend{ font-weight:600; font-size:.875rem; margin-bottom:6px; }

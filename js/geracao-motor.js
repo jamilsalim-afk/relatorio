@@ -146,15 +146,16 @@
     function prdDias(dem) {
         if (!dem) return { p1: "", p2: "", g: "", pedidos: [], fora: [] };
         if (!dem._dias) {
-            const p = diasDe(dem.prd), g = diasDe(dem.pgd), ant = diasDe([dem.prdAnterior])[0] || "";
-            const fora = ehFixa(dem) ? [] : p.map(d => d === ant ? { dia: d, motivo: "ROTATIVA" } : SEM_PRD.includes(d) ? { dia: d, motivo: "SEM_PRD" } : null).filter(Boolean);
+            // nº 293: o ano passado pode ter mais de um dia (ex.: "SEG;SEX")
+            const p = diasDe(dem.prd), g = diasDe(dem.pgd), antL = diasDe(String(dem.prdAnterior || "").split(/[;, ]+/)), ant = antL.join(";");
+            const fora = ehFixa(dem) ? [] : p.map(d => antL.includes(d) ? { dia: d, motivo: "ROTATIVA" } : SEM_PRD.includes(d) ? { dia: d, motivo: "SEM_PRD" } : null).filter(Boolean);
             const vale = p.filter(d => !fora.some(f => f.dia === d));
-            dem._dias = { p1: vale[0] || "", p2: vale[1] || "", g: g.find(x => x !== vale[0]) || "", pedidos: p, fora, ant };
+            dem._dias = { p1: vale[0] || "", p2: vale[1] || "", g: g.find(x => x !== vale[0]) || "", pedidos: p, fora, ant, antL };
         }
         return dem._dias;
     }
     // dia que pode ser PRD (para o 3º dia): não é PGD, nem dia sem PRD, nem o do ano passado
-    const podeSerPrd = (dem, x) => { const d = prdDias(dem); return x !== d.g && !SEM_PRD.includes(x) && (ehFixa(dem) || x !== d.ant); };
+    const podeSerPrd = (dem, x) => { const d = prdDias(dem); return x !== d.g && !SEM_PRD.includes(x) && (ehFixa(dem) || !d.antL.includes(x)); };
     // nº 284: quem vem primeiro no PRD são os EFETIVOS (1ª e 2ª opção sempre respeitadas);
     // os SUBSTITUTOS têm o PRD "em segundo plano": o SAGA pode mudar o dia deles (3º dia)
     const ehSubstituto = (dem, nome) => /SUBSTITUT|TEMPORARI/.test(norm(dem && dem.vinculo)) || /^SUBSTITUT/.test(norm(nome));
@@ -227,7 +228,7 @@
                     texto = partes.join(" ");
                 }
             }
-            out.push({ prof: pr, pedidos: d.pedidos, anterior: d.ant, fixa: ehFixa(dem), dia, situacao, texto });
+            out.push({ prof: pr, pedidos: d.pedidos, anterior: d.antL, fixa: ehFixa(dem), dia, situacao, texto });
         });
         return out.sort((a, b) => a.prof.localeCompare(b.prof, "pt-BR"));
     }

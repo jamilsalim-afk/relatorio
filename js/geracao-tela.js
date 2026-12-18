@@ -291,7 +291,7 @@ function gt_render() {
         return `<details class="dg-opcionais"><summary>Parecer do PRD por professor (${pa.length}): para apresentar aos professores</summary>
         <p><button type="button" class="btn-secundario" id="gtParecerCsv">Baixar parecer (CSV)</button></p>
         <div class="tabela-rolagem"><table class="dg-tabela"><thead><tr><th scope="col">Professor</th><th scope="col">Pediu</th><th scope="col">Ano passado</th><th scope="col">PRD</th><th scope="col">Parecer</th></tr></thead><tbody>
-        ${pa.map(x => `<tr><td>${gt_esc(x.prof)}${x.fixa ? " (PRD fixa)" : ""}</td><td>${x.pedidos.map((d, i) => `${i + 1}ª ${nd(d)}`).join("<br>")}</td><td>${nd(x.anterior)}</td><td><strong>${nd(x.dia)}</strong><br><small>${gt_esc(x.situacao)}</small></td><td>${gt_esc(x.texto)}</td></tr>`).join("")}
+        ${pa.map(x => `<tr><td>${gt_esc(x.prof)}${x.fixa ? " (PRD fixa)" : ""}</td><td>${x.pedidos.map((d, i) => `${i + 1}ª ${nd(d)}`).join("<br>")}</td><td>${(x.anterior || []).map(nd).join(", ") || "—"}</td><td><strong>${nd(x.dia)}</strong><br><small>${gt_esc(x.situacao)}</small></td><td>${gt_esc(x.texto)}</td></tr>`).join("")}
         </tbody></table></div></details>`; })()}
       ${sitPrd.terceiro.length ? `<details class="dg-opcionais" open><summary>PRD em um 3º dia escolhido pelo SAGA (${sitPrd.terceiro.length}): apresentar ao professor</summary><p class="rad-nota">A 1ª e a 2ª opção não couberam; este é o dia inteiro livre que deixa as aulas mais bem encaixadas.</p><ul>${sitPrd.terceiro.map(x => { const d = GERM.prdDias(R.E.profs[x.prof]); return `<li>${gt_esc(x.prof)}: PRD na <strong>${nomeDia[x.dia]}</strong> (pediu ${nomeDia[d.p1] || "—"}${d.p2 ? ` e ${nomeDia[d.p2]}` : ""})</li>`; }).join("")}</ul></details>` : ""}
       ${sitPrd.segunda.length ? `<details class="dg-opcionais"><summary>PRD na 2ª opção (${sitPrd.segunda.length})</summary><ul>${sitPrd.segunda.map(x => `<li>${gt_esc(x.prof)}: PRD na ${nomeDia[x.dia]}</li>`).join("")}</ul></details>` : ""}
@@ -325,7 +325,7 @@ function gt_render() {
         const nd = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
         const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
         const linhas = [["Professor", "PRD fixa", "1ª opção", "2ª opção", "Ano passado", "PRD definida", "Situação", "Parecer"],
-            ...(GT.parecer || []).map(x => [x.prof, x.fixa ? "SIM" : "", nd[x.pedidos[0]] || "", nd[x.pedidos[1]] || "", nd[x.anterior] || "", nd[x.dia] || "", x.situacao, x.texto])];
+            ...(GT.parecer || []).map(x => [x.prof, x.fixa ? "SIM" : "", nd[x.pedidos[0]] || "", nd[x.pedidos[1]] || "", (x.anterior || []).map(d => nd[d]).join(", "), nd[x.dia] || "", x.situacao, x.texto])];
         const blob = new Blob(["\ufeff" + linhas.map(l => l.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
         const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Parecer PRD ${String(GT.periodo).replace("/", "-")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     };

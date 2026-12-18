@@ -173,7 +173,7 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
         ${alvo ? `<p class="rad-nota">Edição feita pelo DAPE (fica registrada com o seu nome). O professor não recebe e-mail.${d._origem ? ` Origem: ${dem_esc(d._origem)}.` : ""}</p>`
           : `<p class="rad-nota">${per?.aberto ? `Aberto até ${dem_esc(per.fecha)}. Você pode alterar até lá.` : "Período encerrado: só leitura."} Quanto mais você preencher, melhor o DAPE consegue montar o horário.</p>`}
         ${alvo ? `<fieldset class="dem-sec"><legend>Só o DAPE preenche: PRD rotativa ou fixa</legend>
-          <label class="campo" for="dem_prdAnt"><span class="campo-rotulo">PRD do ano passado (dia)</span>${`<select id="dem_prdAnt"${soLeitura ? " disabled" : ""}>${[["", "— não informado —"], ...DEM_OPC_PRD].map(([v, t]) => `<option value="${v}"${(d.prdAnterior || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select>`}</label>
+          <fieldset class="dem-subsec"><legend>PRD do ano passado (marque o dia ou os dias)</legend><div class="dem-dias-sem">${DEM_OPC_PRD.map(([v, t]) => `<label class="campo-check"><input type="checkbox" name="dem_prdAnt" value="${v}"${String(d.prdAnterior || "").split(/[;, ]+/).includes(v) ? " checked" : ""}${soLeitura ? " disabled" : ""}> ${t}</label>`).join("")}</div></fieldset>
           <p class="rad-nota">PRD rotativa: o dia do ano passado não é repetido.</p>
           <label class="campo-check"><input type="checkbox" id="dem_prdMax"${d.prdPrioridade === "MAXIMA" ? " checked" : ""}${soLeitura ? " disabled" : ""}> PRD fixa (documento da Direção Geral): a 1ª opção nunca cede e não roda</label>
           <p class="rad-nota">Não escreva o motivo aqui (pode ser dado sensível). O professor não vê estes campos.</p></fieldset>` : ""}
@@ -192,7 +192,7 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
         const dados = dem_lerForm(dlg), erros = dem_validar(dados, !!alvo), er = dlg.querySelector("#demErro");
         if (alvo && d._origem) dados._origem = d._origem;
         // nº 285: prioridade máxima do PRD (marcada só pelo DAPE; mantida quando o professor reenvia)
-        if (alvo) { dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : ""; dados.prdAnterior = dlg.querySelector("#dem_prdAnt")?.value || ""; }
+        if (alvo) { dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : ""; dados.prdAnterior = [...dlg.querySelectorAll("input[name=dem_prdAnt]:checked")].map(c => c.value).join(";"); }
         else { if (d.prdPrioridade) dados.prdPrioridade = d.prdPrioridade; if (d.prdAnterior) dados.prdAnterior = d.prdAnterior; }
         if (erros.length) { er.hidden = false; er.innerHTML = `<strong>Confira:</strong><ul>${erros.map(e => `<li>${dem_esc(e)}</li>`).join("")}</ul>`; er.scrollIntoView({ block: "nearest" }); return; }
         enviar.disabled = true; enviar.textContent = "Enviando…";
@@ -261,7 +261,8 @@ function dem_renderPainel(box) {
         <label class="campo" for="demPer"><span class="campo-rotulo">Período</span>
           <select id="demPer">${periodos.map(p => `<option${p.periodo === DEM.periodoDape ? " selected" : ""}>${dem_esc(p.periodo)}</option>`).join("") || "<option value=''>Nenhum período</option>"}</select></label>
         <button type="button" class="btn-secundario" id="demNovoPer">Abrir ou alterar período</button>
-        ${per ? `<button type="button" class="btn-secundario" id="demImportar">Importar respostas (arquivo)</button><input type="file" id="demArquivo" accept=".json,application/json" hidden>` : ""}
+        ${per ? `<button type="button" class="btn-secundario" id="demImportar">Importar respostas (arquivo)</button><input type="file" id="demArquivo" accept=".json,application/json" hidden>
+          <button type="button" class="btn-secundario" id="demPrdAntBtn">Importar PRD do ano passado</button><input type="file" id="demPrdAntArq" accept=".txt,.tsv,.csv,text/plain,text/csv" hidden>` : ""}
       </div>
       ${per ? `<p class="dg-resumo" role="status"><span class="dg-selo ${per.aberto ? "dg-ok" : "dg-info"}">${dem_esc(per.situacao)}</span> de ${dem_esc(per.abre)} a ${dem_esc(per.fecha)} ·
         <strong>${demandas.length}</strong> de ${professores.length} professores enviaram.</p>` : `<p class="ch-aviso">Nenhum período cadastrado. Use "Abrir ou alterar período" (ex.: 2027/2, de abril a maio de 2027).</p>`}
@@ -277,7 +278,7 @@ function dem_renderPainel(box) {
       ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia com 3 ou mais pedidos na 1ª opção.</p>`}
       <h3 class="etp-sub">Respostas</h3>
       <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª e 2ª opção, dia inteiro)</th><th>PGD (dia inteiro)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
-        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD fixa</span>` : ""}${x.dados.prdAnterior ? ` <span class="dg-selo">PRD ${dem_esc(dem_rotuloPrd(x.dados.prdAnterior))} no ano passado</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
+        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD fixa</span>` : ""}${x.dados.prdAnterior ? ` <span class="dg-selo">PRD no ano passado: ${dem_esc(String(x.dados.prdAnterior).split(/[;, ]+/).map(dem_rotuloPrd).join(", "))}</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
           <td>${dem_esc(x.atualizadoEm || x.enviadoEm)}</td>
           <td>${dem_prdDias(x.dados.prd).map((p, i) => `${i + 1}ª ${dem_esc(dem_rotuloPrd(p))}`).join("<br>") || "—"}</td>
           <td>${dem_prdDias(x.dados.pgd).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
@@ -294,6 +295,7 @@ function dem_renderPainel(box) {
         const x = demandas.find(y => y.siape === b.dataset.demEditar);
         if (x) dem_abrirFormulario(DEM.periodoDape, b, false, { siape: x.siape, nome: x.nome, dados: JSON.parse(JSON.stringify(x.dados || {})) });
     });
+    if ($("#demPrdAntBtn")) { $("#demPrdAntBtn").onclick = () => $("#demPrdAntArq").click(); $("#demPrdAntArq").onchange = e => dem_importarPrdAnterior(e.target.files[0]); }
     if ($("#demImportar")) { $("#demImportar").onclick = () => $("#demArquivo").click(); $("#demArquivo").onchange = e => dem_importar(e.target.files[0]); }
     window.verificarRolagemTabelas?.();
 }
@@ -351,6 +353,56 @@ async function dem_importar(arquivo) {
     if (!r || !r.ok) { alert(r?.erro || "Não foi possível importar."); return; }
     alert(`Importadas: ${r.importados}.` + (r.existentes.length ? `\nJá tinham demanda (mantidas): ${r.existentes.join(", ")}.` : "") + (r.naoEncontrados.length ? `\nNão encontrados na lista de acesso: ${r.naoEncontrados.join(", ")}.` : ""));
     gerarTelaDemandas();
+}
+
+/* ---------- nº 293: PRD do ano passado em lote ----------
+   Arquivo de texto (tabela copiada da planilha, separada por TAB, ";" ou ","):
+   NOME_EXIBICAO | VARIACOES | PRD - SEG M | PRD - SEG T | ... | PRD SEX T, com X nas
+   marcações. Um dia conta quando a manhã ou a tarde está marcada. Grava em cada
+   demanda que já existe no período (a de quem ainda não tem demanda fica de fora). */
+function dem_lerTabelaPrdAnterior(texto) {
+    const linhas = String(texto || "").replace(/\r/g, "").split("\n").filter(l => l.trim());
+    if (linhas.length < 2) return [];
+    const sep = linhas[0].includes("\t") ? "\t" : linhas[0].includes(";") ? ";" : ",";
+    const cab = linhas[0].split(sep).map(c => dem_semAcento(c).toUpperCase());
+    const iNome = Math.max(0, cab.findIndex(c => /NOME/.test(c)));
+    const iVar = cab.findIndex(c => /VARIAC/.test(c));
+    const diaDe = c => /SEG/.test(c) ? "SEG" : /TER/.test(c) ? "TER" : /QUA/.test(c) ? "QUA" : /QUI/.test(c) ? "QUI" : /SEX/.test(c) ? "SEX" : "";
+    const colDia = cab.map((c, i) => /PRD/.test(c) ? diaDe(c) : "");
+    return linhas.slice(1).map(l => {
+        const v = l.split(sep);
+        const dias = [...new Set(colDia.map((d, i) => d && /\S/.test(v[i] || "") ? d : "").filter(Boolean))];
+        return { nome: String(v[iNome] || "").trim(), variacao: iVar >= 0 ? String(v[iVar] || "").trim() : "", dias };
+    }).filter(x => x.nome);
+}
+function dem_semAcento(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+async function dem_importarPrdAnterior(arquivo) {
+    if (!arquivo) return;
+    const tab = dem_lerTabelaPrdAnterior(await arquivo.text());
+    if (!tab.length) { alert("Não encontrei a tabela no arquivo (primeira linha com os nomes das colunas)."); return; }
+    const n = t => dem_semAcento(t).toUpperCase().replace(/\s+/g, " ").trim();
+    const lista = (DEM.painel && DEM.painel.demandas) || [];
+    const porNome = new Map(lista.map(x => [n(x.nome), x]));
+    const mudar = [], semDemanda = [];
+    tab.filter(x => x.dias.length).forEach(x => {
+        const d = porNome.get(n(x.nome));
+        if (!d) { semDemanda.push(x.nome); return; }
+        const novo = x.dias.join(";");
+        if (String(d.dados.prdAnterior || "") !== novo) mudar.push({ d, novo });
+    });
+    if (!mudar.length) { alert(`Nada a gravar.${semDemanda.length ? `\nSem demanda no período (ficam de fora): ${semDemanda.join(", ")}.` : ""}`); return; }
+    if (!confirm(`Gravar a PRD do ano passado em ${mudar.length} demanda(s) de ${DEM.periodoDape}?` + (semDemanda.length ? `\n\nSem demanda no período (ficam de fora): ${semDemanda.length}.` : ""))) return;
+    let ok = 0; const erro = [];
+    for (let i = 0; i < mudar.length; i++) {
+        const { d, novo } = mudar[i];
+        saga_avisoCarga?.(`Gravando PRD do ano passado: ${i + 1} de ${mudar.length}…`, true);
+        const dados = { ...d.dados, prdAnterior: novo }; delete dados._editadoDape;
+        const r = await dem_api("demandaDapeSalvar", { periodo: DEM.periodoDape, siape: d.siape, dados });
+        if (r && r.ok) { d.dados = { ...dados }; ok++; } else erro.push(d.nome);
+    }
+    saga_avisoCarga?.(`PRD do ano passado gravada em ${ok} demanda(s).`, false);
+    alert(`Gravadas: ${ok}.` + (erro.length ? `\nNão gravadas: ${erro.join(", ")}.` : "") + (semDemanda.length ? `\nSem demanda no período (ficam de fora): ${semDemanda.join(", ")}.` : ""));
+    const box = document.getElementById("resumoCH"); if (box) dem_renderPainel(box);
 }
 
 async function dem_lembrar(faltam) {

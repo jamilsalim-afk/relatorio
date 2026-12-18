@@ -8,7 +8,7 @@
    Pedidos ao Apps Script (login, solicitações) nunca são
    guardados: precisam de internet.
 ===================================================== */
-const CACHE = "saga-v27-9";
+const CACHE = "saga-v27-10";
 
 self.addEventListener("install", e => { self.skipWaiting(); });
 
