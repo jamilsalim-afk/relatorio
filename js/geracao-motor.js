@@ -146,7 +146,7 @@
     let SEM_PRD = [];
     const ehFixa = dem => !!dem && dem.prdPrioridade === "MAXIMA";
     function prdDias(dem) {
-        if (!dem) return { p1: "", p2: "", g: "", pedidos: [], fora: [] };
+        if (!dem) return { p1: "", p2: "", g: "", pedidos: [], fora: [], ant: "", antL: [] };
         if (!dem._dias) {
             // nº 293: o ano passado pode ter mais de um dia (ex.: "SEG;SEX")
             const p = diasDe(dem.prd), g = diasDe(dem.pgd), antL = diasDe(String(dem.prdAnterior || "").split(/[;, ]+/)), ant = antL.join(";");
@@ -200,9 +200,16 @@
     function parecerPrd(E, S) {
         const out = [];
         Object.entries(E.profs || {}).forEach(([pr, dem]) => {
-            if (!dem) return;
             const d = prdDias(dem);
-            if (!d.pedidos.length) return;
+            if (!d.pedidos.length) {
+                const livreS = x => !((S.prof[pr] || {})[x] || []).length;
+                if (!Object.values(S.prof[pr] || {}).some(l => l.length)) return;   // sem aula no período
+                const nomeS = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
+                const diaS = DIAS.find(x => podeSerPrd(dem, x) && livreS(x)) || "";
+                out.push({ prof: pr, pedidos: [], anterior: d.antL, fixa: false, dia: diaS, situacao: dem ? "Sem pedido de PRD" : "Sem formulário",
+                    texto: diaS ? `Professor não informou a PRD; dia livre definido pelo DAPE: ${nomeS[diaS]}.` : "Professor não informou a PRD e ficou sem dia livre (rever)." });
+                return;
+            }
             const livre = x => x && !((S.prof[pr] || {})[x] || []).length;
             const nome = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
             let dia = "", situacao = "", texto = "";
@@ -261,6 +268,9 @@
         // manhã e noite, máximo de aulas/turnos e descanso; e também não conta nessas regras
         // para as aulas presenciais do professor. Choque de horário continua proibido.
         const ocP = oc.filter(x => !x.anp);
+        // nº 282/283/303 (ouro): TODO professor fica com um dia inteiro livre para a PRD —
+        // com ou sem formulário (sem pedido, o SAGA escolhe o dia), fora o PGD e os dias sem PRD
+        if (!E._fixando && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
         if (dem && !b.anp) {
             const dv = (dem.disp || {})[`${dia}-${p.turno}`];
             if (dv && dv.v === "Não posso") return "professor marcou \"Não posso\"";
@@ -292,13 +302,14 @@
             }
             // nº 282/283 (ouro): o professor com PRD sempre fica com um dia inteiro livre
             // (1ª opção, 2ª opção ou um 3º dia escolhido pelo SAGA), fora o dia do PGD
-            if (!E._fixando && prdDias(dem).pedidos.length && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
+
             // PGD, regra de bronze: no dia do PGD, aula em 1 turno só (sobram 2 turnos livres)
             if (!E._relax && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
         }
         // horário a evitar (ex.: sexta à noite do Superior): sem bloco de 3 e no máximo 2 aulas do professor
         // ANP (nº 289): vai para o dia/turno da regra GERAR_ANP (ex.: sexta à noite); só sai no último recurso
-        if (b.anp && !E._relax) { const pf = E.anpPref(b.turmas[0]); if (pf.length && !pf.includes(`${dia}-${p.turno}`)) return "ANP fora do dia definido na regra"; }
+        // nº 304: regra firme, nem no último recurso — ANP nunca sai do dia da regra (se não couber, vai para "não coube")
+        if (b.anp) { const pf = E.anpPref(b.turmas[0]); if (pf.length && !pf.includes(`${dia}-${p.turno}`)) return "ANP fora do dia definido na regra"; }
         if (!b.anp && E.evitar(b.turmas[0]).includes(`${dia}-${p.turno}`)) {
             if (b.k >= 3) return "bloco de 3 no horário a evitar";
             const ja = oc.filter(x => x.turno === p.turno && !x.anp).length;
@@ -537,7 +548,7 @@
             if (p && !m) { colocar(E, S, b, p); b.fixo = true; } else { b.fixo = false; S.fixasFora.push({ b, motivo: m }); }
         });
         const nivel = b => (E.sugIdx[norm(b.prof)] && b.turmas.some(t => [...E.sugIdx[norm(b.prof)]].some(k => k.endsWith("|" + norm(t))))) ? 0
-            : (b.amb && !b.anp && E.ambientes[b.amb]?.exclusivo) ? 1 : b.juncao ? 2 : b.anp ? 4 : 3;
+            : (b.amb && !b.anp && E.ambientes[b.amb]?.exclusivo) ? 1 : b.anp && E.anpPref(b.turmas[0]).length ? 0.5 : b.juncao ? 2 : b.anp ? 4 : 3;   // nº 304: ANP com dia definido entra antes das presenciais
         const liberdade = b => { if (b._lib == null) b._lib = posicoes(E, b).filter(p => !motivoBloqueio(E, novoEstado(E), b, p)).length; return b._lib; };
         // folga da turma: horários livres − aulas (turmas apertadas primeiro)
         if (!E._folga) {
