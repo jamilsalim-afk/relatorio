@@ -59,11 +59,12 @@ function inst_url(chave) {
     return s ? `https://docs.google.com/spreadsheets/d/${s.id}/export?format=csv&gid=${s.gid}` : null;
 }
 
-async function inst_ler(chave) {
+async function inst_ler(chave, fresco) {
     const url = inst_url(chave);
     if (!url) return null;
     try {
-        const res = await fetch(url);
+        // fresco (nº 309): vai à rede, sem a cópia de 5 min (ex.: versões da matriz recém-gravadas)
+        const res = await fetch(url, fresco ? { cache: "no-store", __monitor: true } : undefined);
         const txt = await res.text();
         if (!res.ok || (typeof pareceHTML === "function" && pareceHTML(txt))) return null;
         return parseCSV(txt).filter(l => l.some(c => String(c || "").trim()));

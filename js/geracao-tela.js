@@ -110,13 +110,14 @@ async function gt_montarEntrada() {
 }
 
 // matriz em vigor (modo ajuste): linhas da última versão aprovada → blocos fixos
-async function gt_fixasDaMatriz() {
-    const [mz, vs] = await Promise.all([inst_ler("MATRIZ"), inst_ler("VERSOES")]);
+async function gt_fixasDaMatriz(escolhida) {
+    const [mz, vs] = await Promise.all([inst_ler("MATRIZ", true), inst_ler("VERSOES", true)]);
     if (!mz || mz.length < 2 || !vs || vs.length < 2) return { fixas: [], versao: "" };
-    const versao = vs.slice(1).filter(l => gt_n(l[5]) === "APROVADA").map(l => l[0]).pop() || "";
+    // nº 309: a versão escolhida na tela; sem escolha, a última aprovada
+    const versao = escolhida && vs.some(l => l[0] === escolhida) ? escolhida : (vs.slice(1).filter(l => gt_n(l[5]) === "APROVADA").map(l => l[0]).pop() || "");
     const ls = mz.slice(1).filter(l => l[0] === versao);
     const grupos = {};
-    ls.forEach(l => { const k = [l[7], l[6], l[4], l[9] || l[3], l[10]].join("|"); (grupos[k] = grupos[k] || []).push(l); });
+    ls.forEach(l => { const k = [l[7], l[6], l[4], l[9] || l[3], l[10], l[11]].join("|"); (grupos[k] = grupos[k] || []).push(l); });
     const fixas = [];
     Object.values(grupos).forEach(g => {
         const turmas = [...new Set(g.map(l => l[3]))];
@@ -125,12 +126,25 @@ async function gt_fixasDaMatriz() {
         let ini = 0;
         for (let i = 1; i <= hs.length; i++) {
             if (i === hs.length || gt_hm(hs[i]) - gt_hm(hs[i - 1]) > 75) {
-                fixas.push({ prof: g[0][7], dia: g[0][4], h: hs[ini], k: i - ini, anp: g[0][10] === "SIM", dkeys: turmas.map(t => `${GERM.norm(t)}|${GERM.norm(g[0][6])}`) });
+                fixas.push({ prof: g[0][7], dia: g[0][4], h: hs[ini], k: i - ini, anp: g[0][10] === "SIM", forcar: gt_n(g[0][11]) === "DAPE", dkeys: turmas.map(t => `${GERM.norm(t)}|${GERM.norm(g[0][6])}`) });
                 ini = i;
             }
         }
     });
     return { fixas, versao };
+}
+
+// nº 309 (item AZ): versões gravadas na planilha VERSOES (do ano do período)
+async function gt_versoes() {
+    const vs = await inst_ler("VERSOES", true);
+    return (vs || []).slice(1).filter(l => l[0]).map(l => ({ versao: l[0], em: l[1], valido: l[2], modo: l[3], periodo: l[4], situacao: l[5], por: l[6], obs: l[7] }))
+        .filter(v => !v.periodo || v.periodo === GT.periodo);
+}
+// aulas colocadas pelo DAPE (exceções) que devem ser mantidas ao gerar de novo
+function gt_manuaisComoFixas() {
+    const R = GT.R; if (!R) return [];
+    return (R.todos || R.blocos).filter(b => b.manual && R.S.colocado[b.id]).map(b => { const p = R.S.colocado[b.id];
+        return { prof: b.prof, dia: p.dia, h: p.slots[0].h, k: b.k, anp: !!b.anp, forcar: true, dkeys: b.dkeys.slice() }; });
 }
 
 /* ---------- tela ---------- */
@@ -148,9 +162,14 @@ async function gerarTelaGerador() {
         <label class="campo" for="gtPer"><span class="campo-rotulo">Período</span><select id="gtPer">${pers.map(p => `<option${p === GT.periodo ? " selected" : ""}>${p}</option>`).join("")}</select></label>
         <label class="campo" for="gtModo"><span class="campo-rotulo">Modo</span><select id="gtModo">
           <option value="DO_ZERO"${GT.modo === "DO_ZERO" ? " selected" : ""}>Gerar do zero</option>
-          <option value="AJUSTE"${GT.modo === "AJUSTE" ? " selected" : ""}>Ajustar a matriz em vigor (mexe o mínimo)</option></select></label>
+          <option value="AJUSTE"${GT.modo === "AJUSTE" ? " selected" : ""}>Ajustar a versão escolhida abaixo (mexe o mínimo)</option></select></label>
         <label class="campo" for="gtTent"><span class="campo-rotulo">Tentativas</span><select id="gtTent">${[10, 30, 60, 120].map(n => `<option${n === GT.tentativas ? " selected" : ""}>${n}</option>`).join("")}</select></label>
         <button type="button" class="btn-pdf" id="gtGerar">Gerar</button>
+      </div>
+      <div class="dg-topo gt-controles">
+        <label class="campo" for="gtVersao"><span class="campo-rotulo">Versão salva</span><select id="gtVersao"><option value="">Carregando…</option></select></label>
+        <button type="button" class="btn-secundario" id="gtAbrir">Abrir esta versão</button>
+        <p class="rad-nota">"Abrir" mostra a versão como foi salva, para continuar ajustando. No modo "Ajustar", o gerador parte da versão escolhida aqui. As aulas colocadas pelo DAPE são mantidas quando você gera de novo.</p>
       </div>
       <p class="rad-nota" id="gtStatus" role="status" aria-live="polite">${GT.R ? "" : "Escolha o período e clique em Gerar."}</p>
       <div id="gtResultado"></div>`;
@@ -159,6 +178,14 @@ async function gerarTelaGerador() {
     $("#gtModo").onchange = e => { GT.modo = e.target.value; };
     $("#gtTent").onchange = e => { GT.tentativas = +e.target.value; };
     $("#gtGerar").onclick = gt_gerar;
+    $("#gtAbrir").onclick = gt_abrirVersao;
+    gt_versoes().then(vs => {
+        const sel = box.querySelector("#gtVersao"); if (!sel) return;
+        const ap = vs.filter(v => gt_n(v.situacao) === "APROVADA").map(v => v.versao).pop();
+        if (!GT.versaoSel || !vs.some(v => v.versao === GT.versaoSel)) GT.versaoSel = ap || (vs[vs.length - 1] || {}).versao || "";
+        sel.innerHTML = vs.length ? vs.slice().reverse().map(v => `<option value="${gt_esc(v.versao)}"${v.versao === GT.versaoSel ? " selected" : ""}>${gt_esc(v.versao)} · ${gt_esc(v.situacao || "")} · ${gt_esc(String(v.em || "").slice(0, 16))}${v.obs ? " · " + gt_esc(String(v.obs).slice(0, 40)) : ""}</option>`).join("") : `<option value="">Nenhuma versão salva</option>`;
+        sel.onchange = e => { GT.versaoSel = e.target.value; };
+    });
     if (GT.R) gt_render();
 }
 
@@ -171,9 +198,12 @@ async function gt_gerar() {
         const { E, avisos } = await gt_montarEntrada();
         let fixas = [], versao = "";
         if (GT.modo === "AJUSTE") {
-            ({ fixas, versao } = await gt_fixasDaMatriz());
-            if (!fixas.length) avisos.push("Não há matriz aprovada para ajustar: gerando do zero.");
+            ({ fixas, versao } = await gt_fixasDaMatriz(GT.versaoSel));
+            if (!fixas.length) avisos.push("Não há versão salva para ajustar: gerando do zero.");
         }
+        // nº 309: as aulas colocadas pelo DAPE (exceções) continuam onde estão
+        const manuais = gt_manuaisComoFixas();
+        if (manuais.length) fixas = manuais.concat(fixas.filter(f => !f.forcar));
         const t0 = Date.now();
         GT.R = await GERM.gerarAsync(E, { tentativas: GT.tentativas, fixas, aoProgredir: (i, n, m) => { st.textContent = `Tentativa ${i} de ${n}… melhor até agora: ${m.naoCoube.reduce((s, b) => s + b.k, 0)} aula(s) sem lugar.`; } });
         (GT.R.juncoesDesfeitas || []).forEach(j => avisos.push(`Junção ${j}: as turmas não têm turno em comum; as aulas foram montadas separadas.`));
@@ -189,6 +219,28 @@ async function gt_gerar() {
     } catch (e) {
         st.textContent = "Não foi possível gerar: " + e.message;
     } finally { GT.gerando = false; bt.disabled = false; }
+}
+
+// nº 309: abrir uma versão salva exatamente como está (não gera nada novo)
+async function gt_abrirVersao() {
+    if (GT.gerando) return;
+    const st = document.getElementById("gtStatus"), v = document.getElementById("gtVersao")?.value || "";
+    if (!v) { st.textContent = "Escolha uma versão salva."; return; }
+    GT.gerando = true; GT.aprovado = null;
+    try {
+        st.textContent = `Abrindo a versão ${v}…`;
+        const { E, avisos } = await gt_montarEntrada();
+        const { fixas } = await gt_fixasDaMatriz(v);
+        if (!fixas.length) { st.textContent = `A versão ${v} não tem aulas (ou a planilha ainda não atualizou; tente de novo em alguns segundos).`; return; }
+        GT.R = await GERM.gerarAsync(E, { tentativas: 1, fixas, soFixas: true });
+        GT.versaoSel = v; GT.R.avisos = avisos; GT.R.versaoBase = v; GT.R.segundos = "0";
+        const turmas = Object.keys(E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
+        if (!turmas.includes(GT.item)) GT.item = turmas[0] || "";
+        GT.visao = GT.visao || "turma";
+        st.textContent = `Versão ${v} aberta. Mova, coloque ou tire aulas e salve uma nova versão.`;
+        gt_render();
+    } catch (e) { st.textContent = "Não foi possível abrir: " + e.message; }
+    finally { GT.gerando = false; }
 }
 
 function gt_itens(visao) {
@@ -262,9 +314,9 @@ function gt_render() {
     const linhas = GT.visao === "modalidade" ? [] : gt_linhasHorario(), cel = GT.visao === "modalidade" ? {} : gt_celulas();
     const rotuloBloco = (b, i) => {
         const disc = b.discs[Math.max(0, b.turmas.indexOf(GT.item))] || b.discs[0];
-        const extra = [b.juncao && `junção ${b.juncao}`, b.anp && "ANP", !b.anp && b.amb].filter(Boolean).join(" · ");
+        const extra = [b.juncao && `junção ${b.juncao}`, b.anp && "ANP", !b.anp && b.amb, b.manual && "DAPE"].filter(Boolean).join(" · ");
         const quem = GT.visao === "professor" ? b.turmas.join(" + ") : gt_curto(b.prof) + (GT.visao === "ambiente" ? ` · ${b.turmas.join(" + ")}` : "");
-        return `<button type="button" class="gt-aula${b.anp ? " gt-anp" : ""}" data-bloco="${b.id}" aria-label="${gt_esc(disc)}, ${gt_esc(quem)}${extra ? ", " + gt_esc(extra) : ""}. Mover">${gt_esc(disc)}<small>${gt_esc(quem)}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button>`;
+        return `<button type="button" class="gt-aula${b.anp ? " gt-anp" : ""}${b.manual ? " gt-manual" : ""}" data-bloco="${b.id}" aria-label="${gt_esc(disc)}, ${gt_esc(quem)}${extra ? ", " + gt_esc(extra) : ""}${b.manual ? " (colocada pelo DAPE)" : ""}. Mover">${gt_esc(disc)}<small>${gt_esc(quem)}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button>`;
     };
     const bloqueado = (dia, h) => GT.visao === "turma" && R.E.turmas[GT.item]?.bloqueados.has(`${dia}|${h}`);
     // v27.6: PRD/PGD que cederam e dias com 1 aula só (lidos do horário como está agora)
@@ -284,6 +336,9 @@ function gt_render() {
       ${R.naoCoube.length ? `<h3 class="etp-sub">Não coube (${R.naoCoube.length})</h3>
         <ul class="gt-nao">${R.naoCoube.map(x => `<li><strong>${gt_esc(x.b.discs[0])}</strong> — ${gt_esc(x.b.turmas.join(" + "))} — ${gt_esc(x.b.prof)} (${x.b.k} aula${x.b.k > 1 ? "s" : ""}${x.b.anp ? ", ANP" : ""})<br>
           <span class="rad-nota">Motivo mais comum: ${gt_esc(x.motivo || "—")}</span> <button type="button" class="btn-secundario" data-encaixar="${x.b.id}">Procurar lugar</button></li>`).join("")}</ul>` : ""}
+      ${(() => { const ms = (R.todos || R.blocos).filter(b => b.manual && R.S.colocado[b.id]); if (!ms.length) return "";
+        return `<details class="dg-opcionais" open><summary>Aulas colocadas pelo DAPE como exceção (${ms.length})</summary><ul>${ms.map(b => { const p = R.S.colocado[b.id];
+          return `<li><strong>${gt_esc(b.discs[0])}</strong> — ${gt_esc(b.turmas.join(" + "))} — ${gt_esc(b.prof)}: ${GT_DIAS_NOME[p.dia]} ${gt_esc(p.slots[0].h.split(" - ")[0])}. <span class="rad-nota">Regra que não foi seguida: ${gt_esc(b.manual)}</span></li>`; }).join("")}</ul></details>`; })()}
       ${cedidos.length ? `<details class="dg-opcionais"><summary>PRD/PGD que cederam (${cedidos.length}): não houve outro jeito</summary><ul>${cedidos.map(c => `<li>${gt_esc(c.prof)}: ${c.tipo} de ${nomeDia[c.dia]} com aula — ${c.blocos.map(b => `${gt_esc(b.discs[0])} (${gt_esc(b.turmas.join(" + "))}, ${nomeTurno[R.S.colocado[b.id].turno]}, ${b.k} aula${b.k > 1 ? "s" : ""})`).join("; ")}</li>`).join("")}</ul></details>` : ""}
       ${sitPrd.pgdBronze.length ? `<details class="dg-opcionais"><summary>PGD em 2 turnos livres (${sitPrd.pgdBronze.length}): o dia todo não foi possível</summary><ul>${sitPrd.pgdBronze.map(x => `<li>${gt_esc(x.prof)}: ${nomeDia[x.dia]}, aula só ${x.turno === "M" ? "de manhã" : x.turno === "T" ? "à tarde" : "à noite"}</li>`).join("")}</ul></details>` : ""}
       ${(() => { const pa = GERM.parecerPrd(R.E, R.S); GT.parecer = pa; if (!pa.length) return "";
@@ -306,14 +361,16 @@ function gt_render() {
             const l = cel[`${d}|${s.ini}`] || [];
             const vistos = new Set();
             const conteudo = l.filter(x => !vistos.has(x.b.id) && vistos.add(x.b.id)).map(x => rotuloBloco(x.b)).join("");
-            return `<td class="${bloqueado(d, s.h) ? "gt-bloq" : ""}">${conteudo || (bloqueado(d, s.h) ? `<span class="gt-vazio">bloqueado</span>` : "")}</td>`;
+            const vazio = GT.visao === "turma" && !s.especial ? `<button type="button" class="gt-livre" data-livre="${d}|${s.ini}" aria-label="${GT_DIAS_NOME[d]} ${gt_esc(s.h)} livre: o que cabe aqui?">${bloqueado(d, s.h) ? "bloqueado · " : ""}o que cabe?</button>` : (bloqueado(d, s.h) ? `<span class="gt-vazio">bloqueado</span>` : "");
+            return `<td class="${bloqueado(d, s.h) ? "gt-bloq" : ""}">${conteudo || vazio}</td>`;
         }).join("")}</tr>`).join("")}</tbody></table></div>`}
       <h3 class="etp-sub">Aprovar</h3>
-      ${GT.aprovado ? `<p class="dg-resumo" role="status"><span class="dg-selo dg-ok">Gravada</span> Versão ${gt_esc(GT.aprovado.versao)} na planilha MATRIZ, válida desde ${gt_esc(GT.aprovado.valido)} (${GT.aprovado.aulas} aulas).</p>` : `
-      <p class="rad-nota">A matriz aprovada vai para a planilha MATRIZ com uma versão nova. As versões anteriores continuam guardadas. Copiar para as planilhas semanais é a Fase 3.</p>
+      ${GT.aprovado ? `<p class="dg-resumo" role="status"><span class="dg-selo dg-ok">${GT.aprovado.situacao === "RASCUNHO" ? "Salva" : "Aprovada"}</span> Versão ${gt_esc(GT.aprovado.versao)} ${GT.aprovado.situacao === "RASCUNHO" ? "(rascunho) " : ""}na planilha MATRIZ, válida desde ${gt_esc(GT.aprovado.valido)} (${GT.aprovado.aulas} aulas). <button type="button" class="btn-secundario" id="gtDeNovo">Salvar outra versão</button></p>` : `
+      <p class="rad-nota">"Salvar versão" guarda o que está na tela como rascunho (pode abrir depois e continuar). "Aprovar" grava a versão que vale. Toda gravação cria uma versão nova; as anteriores continuam guardadas. Copiar para as planilhas semanais é a Fase 3.</p>
       <div class="dg-topo">
         <label class="campo" for="gtValido"><span class="campo-rotulo">Vale a partir de</span><input id="gtValido" inputmode="numeric" placeholder="dd/mm/aaaa"></label>
         <label class="campo" for="gtObs"><span class="campo-rotulo">Observação</span><input id="gtObs" maxlength="300"></label>
+        <button type="button" class="btn-secundario" id="gtRascunho">Salvar versão (rascunho)</button>
         <button type="button" class="btn-pdf" id="gtAprovar">Aprovar e gravar na MATRIZ</button>
       </div><p class="ch-aviso" id="gtErro" role="alert" hidden></p>`}`;
     const $ = s => alvo.querySelector(s);
@@ -330,7 +387,10 @@ function gt_render() {
         const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Parecer PRD ${String(GT.periodo).replace("/", "-")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     };
     alvo.querySelectorAll("[data-encaixar]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.encaixar, b));
-    if ($("#gtAprovar")) $("#gtAprovar").onclick = gt_aprovar;
+    if ($("#gtAprovar")) $("#gtAprovar").onclick = () => gt_aprovar("APROVADA");
+    if ($("#gtRascunho")) $("#gtRascunho").onclick = () => gt_aprovar("RASCUNHO");
+    if ($("#gtDeNovo")) $("#gtDeNovo").onclick = () => { GT.aprovado = null; gt_render(); };
+    alvo.querySelectorAll("[data-livre]").forEach(b => b.onclick = () => { const [d, ini] = b.dataset.livre.split("|"); gt_dialogoLivre(d, +ini, b); });
     window.verificarRolagemTabelas?.();
 }
 
@@ -343,6 +403,12 @@ function gt_dialogoMover(id, botao) {
     // o lugar onde a aula já está não entra na lista
     const cands = GERM.candidatos(R.E, R.S, b).filter(c => !atual || c.p.dia !== atual.dia || c.p.slots[0].ini !== atual.slots[0].ini).slice(0, 25);
     const motivo = cands.length ? "" : GERM.porQue(R.E, R.S, b);
+    // nº 309 (item AZ): exceção do DAPE — horários sem choque que quebram alguma regra
+    const validos = new Set(cands.map(c => `${c.p.dia}|${c.p.slots[0].ini}`));
+    const ordemDia = d => GERM.DIAS.indexOf(d);
+    const excs = GERM.posicoesTodas(R.E, b).filter(p => !(atual && p.dia === atual.dia && p.slots[0].ini === atual.slots[0].ini) && !validos.has(`${p.dia}|${p.slots[0].ini}`))
+        .map(p => ({ p, ex: GERM.explicar(R.E, R.S, b, p) })).filter(x => !x.ex.choque)
+        .sort((a, c) => ordemDia(a.p.dia) - ordemDia(c.p.dia) || a.p.slots[0].ini - c.p.slots[0].ini);
     if (atual) GERM.colocar(R.E, R.S, b, atual);
     let dlg = document.getElementById("dialogoGtMover");
     if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dialogoGtMover"; dlg.className = "a11y-dialogo dialogo-login"; dlg.setAttribute("aria-labelledby", "gtMovTitulo"); document.body.appendChild(dlg); dlg.addEventListener("close", () => dlg.__volta?.focus()); }
@@ -355,7 +421,11 @@ function gt_dialogoMover(id, botao) {
         <p class="rad-nota">${gt_esc(b.prof)} · ${b.k} aula(s) seguida(s)${b.anp ? " · ANP" : ""}${b.amb && !b.anp ? ` · ${gt_esc(b.amb)}` : ""}. ${atual ? `Hoje: <strong>${gt_esc(desc(atual))}</strong>.` : "Está sem lugar."}</p>
         ${cands.length ? `<p class="rad-nota">Lugares que respeitam todas as regras de ouro (do melhor para o pior):</p>
           <div class="gt-opcoes" role="radiogroup" aria-label="Novo lugar">${cands.map((c, i) => `<label class="dg-passo"><input type="radio" name="gtLugar" value="${i}"${i === 0 ? " checked" : ""}> <span>${gt_esc(desc(c.p))} <small>(${c.pts > 0 ? "+" : ""}${c.pts} pontos)</small></span></label>`).join("")}</div>`
-          : `<p class="ch-aviso">Nenhum lugar livre respeitando as regras de ouro. Motivo mais comum: ${gt_esc(motivo)}. Mova outra aula da turma ou do professor e tente de novo.</p>`}
+          : `<p class="ch-aviso">Nenhum lugar livre respeitando as regras de ouro. Motivo mais comum: ${gt_esc(motivo)}. Mova outra aula da turma ou do professor, ou use a exceção do DAPE abaixo.</p>`}
+        ${excs.length ? `<details class="dg-opcionais"${cands.length ? "" : " open"}><summary>Colocar mesmo assim: exceção do DAPE (${excs.length} horário(s) sem choque)</summary>
+          <p class="rad-nota">Turma, professor e laboratório estão livres nesses horários, mas cada um quebra a regra indicada. A aula fica marcada "DAPE" e o gerador não mexe nela.</p>
+          <div class="gt-opcoes" role="radiogroup" aria-label="Horário da exceção">${excs.map((x, i) => `<label class="dg-passo"><input type="radio" name="gtExc" value="${i}"${i === 0 ? " checked" : ""}> <span>${gt_esc(desc(x.p))} <small>— ${gt_esc(x.ex.motivo || "regra de preferência")}</small></span></label>`).join("")}</div>
+          <p><button type="button" class="btn-secundario" id="gtExcecao">Colocar como exceção</button></p></details>` : ""}
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>Cancelar</button>
           ${atual ? `<button type="button" class="btn-secundario" id="gtTirar">Tirar do horário</button>` : ""}
           ${cands.length ? `<button type="button" class="btn-pdf" id="gtMover">${atual ? "Mover para cá" : "Colocar aqui"}</button>` : ""}</div>
@@ -370,26 +440,95 @@ function gt_dialogoMover(id, botao) {
         const i = +(dlg.querySelector("input[name=gtLugar]:checked")?.value || 0);
         if (R.S.colocado[b.id]) GERM.retirar(R.E, R.S, b);
         GERM.colocar(R.E, R.S, b, cands[i].p);
+        b.manual = null; b.fixo = false;   // lugar que respeita as regras: deixa de ser exceção
         if (!R.blocos.includes(b)) R.blocos.push(b);
         depois();
     };
-    if (dlg.querySelector("#gtTirar")) dlg.querySelector("#gtTirar").onclick = () => { GERM.retirar(R.E, R.S, b); depois(); };
+    if (dlg.querySelector("#gtExcecao")) dlg.querySelector("#gtExcecao").onclick = () => {
+        const x = excs[+(dlg.querySelector("input[name=gtExc]:checked")?.value || 0)];
+        if (!confirm(`Colocar ${b.discs[0]} em ${desc(x.p)} como exceção do DAPE?\n\nRegra que não será seguida: ${x.ex.motivo || "regra de preferência"}.`)) return;
+        gt_colocarExcecao(b, x.p, x.ex.motivo); depois();
+    };
+    if (dlg.querySelector("#gtTirar")) dlg.querySelector("#gtTirar").onclick = () => { GERM.retirar(R.E, R.S, b); b.manual = null; b.fixo = false; depois(); };
     dlg.showModal();
 }
 
-async function gt_aprovar() {
+// nº 309: coloca a aula como exceção do DAPE (choque nunca é permitido)
+function gt_colocarExcecao(b, p, motivo) {
+    const R = GT.R;
+    if (R.S.colocado[b.id]) GERM.retirar(R.E, R.S, b);
+    if (GERM.choqueEm(R.E, R.S, b, p)) { alert("Esse horário tem choque e não pode ser usado."); return false; }
+    GERM.colocar(R.E, R.S, b, p);
+    b.manual = motivo || "colocada pelo DAPE"; b.fixo = true;
+    if (!R.blocos.includes(b)) R.blocos.push(b);
+    R.naoCoube = R.naoCoube.filter(x => x.b.id !== b.id);
+    GT.aprovado = null;
+    window.avisarLeitor?.(`${b.discs[0]} colocada como exceção do DAPE.`);
+    return true;
+}
+
+// nº 309: "o que cabe aqui?" — horário livre da turma: cada aula da turma com o motivo exato
+function gt_dialogoLivre(dia, ini, botao) {
+    const R = GT.R, turma = GT.item;
+    const todos = (R.todos || R.blocos).filter(b => b.turmas.includes(turma));
+    const semLugar = new Set(R.naoCoube.map(x => x.b.id));
+    const lista = todos.filter(b => !(R.S.colocado[b.id]?.dia === dia && R.S.colocado[b.id]?.slots[0].ini === ini))
+        .sort((a, c) => (semLugar.has(c.id) ? 1 : 0) - (semLugar.has(a.id) ? 1 : 0) || a.discs[0].localeCompare(c.discs[0], "pt-BR"));
+    const itens = lista.map(b => {
+        const atual = R.S.colocado[b.id];
+        if (atual) GERM.retirar(R.E, R.S, b);
+        const p = GERM.posicoesTodas(R.E, b).find(q => q.dia === dia && q.slots[0].ini === ini);
+        const ex = p ? GERM.explicar(R.E, R.S, b, p) : { choque: `não há ${b.k} aulas seguidas a partir deste horário`, motivo: "" };
+        if (atual) GERM.colocar(R.E, R.S, b, atual);
+        return { b, p, ex, atual };
+    });
+    let dlg = document.getElementById("dialogoGtLivre");
+    if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dialogoGtLivre"; dlg.className = "a11y-dialogo dialogo-login"; dlg.setAttribute("aria-labelledby", "gtLivTitulo"); document.body.appendChild(dlg); dlg.addEventListener("close", () => dlg.__volta?.focus()); }
+    dlg.__volta = botao;
+    const hora = `${String(Math.floor(ini / 60)).padStart(2, "0")}:${String(ini % 60).padStart(2, "0")}`;
+    const estado = x => x.ex.choque ? `<span class="dg-selo dg-alerta">Não dá</span> ${gt_esc(x.ex.choque)}`
+        : x.ex.motivo ? `<span class="dg-selo dg-aviso">Só como exceção</span> ${gt_esc(x.ex.motivo)}`
+        : `<span class="dg-selo dg-ok">Cabe</span> respeita todas as regras`;
+    dlg.innerHTML = `
+      <div class="a11y-cabeca"><h2 id="gtLivTitulo">${gt_esc(turma)} — ${GT_DIAS_NOME[dia]}, ${hora}</h2>
+        <button type="button" class="a11y-fechar" data-fechar aria-label="Fechar"><svg class="icone" aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button></div>
+      <div class="a11y-corpo">
+        <p class="rad-nota">Para cada aula da turma: se cabe neste horário e, se não, o motivo exato. As que estão sem lugar vêm primeiro.</p>
+        <ul class="gt-livre-lista">${itens.map((x, i) => `<li><strong>${gt_esc(x.b.discs[Math.max(0, x.b.turmas.indexOf(turma))] || x.b.discs[0])}</strong> — ${gt_esc(x.b.prof)} (${x.b.k} aula${x.b.k > 1 ? "s" : ""}${x.b.anp ? ", ANP" : ""}) ${semLugar.has(x.b.id) ? `<span class="dg-selo">sem lugar</span>` : x.atual ? `<small>hoje: ${GT_DIAS_NOME[x.atual.dia]} ${gt_esc(x.atual.slots[0].h.split(" - ")[0])}</small>` : ""}<br>
+          ${estado(x)} ${x.ex.choque ? "" : `<button type="button" class="btn-secundario" data-livre-por="${i}">${x.ex.motivo ? "Colocar como exceção" : x.atual ? "Mover para cá" : "Colocar aqui"}</button>`}</li>`).join("") || "<li>Nenhuma aula desta turma.</li>"}</ul>
+        <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>Fechar</button></div>
+      </div>`;
+    dlg.querySelectorAll("[data-fechar]").forEach(x => x.onclick = () => dlg.close());
+    dlg.querySelectorAll("[data-livre-por]").forEach(bt => bt.onclick = () => {
+        const x = itens[+bt.dataset.livrePor];
+        if (x.ex.motivo) {
+            if (!confirm(`Colocar ${x.b.discs[0]} aqui como exceção do DAPE?\n\nRegra que não será seguida: ${x.ex.motivo}.`)) return;
+            gt_colocarExcecao(x.b, x.p, x.ex.motivo);
+        } else {
+            if (R.S.colocado[x.b.id]) GERM.retirar(R.E, R.S, x.b);
+            GERM.colocar(R.E, R.S, x.b, x.p); x.b.manual = null; x.b.fixo = false;
+            if (!R.blocos.includes(x.b)) R.blocos.push(x.b);
+            R.naoCoube = R.naoCoube.filter(y => y.b.id !== x.b.id); GT.aprovado = null;
+        }
+        dlg.close(); gt_render();
+    });
+    dlg.showModal();
+}
+
+async function gt_aprovar(situacao) {
+    situacao = situacao === "RASCUNHO" ? "RASCUNHO" : "APROVADA";
     const R = GT.R, er = document.getElementById("gtErro");
     const valido = document.getElementById("gtValido").value.trim(), obs = document.getElementById("gtObs").value.trim();
     er.hidden = true;
     if (!/^\d{2}\/\d{2}\/\d{4}$/.test(valido)) { er.hidden = false; er.textContent = "Informe a data em que a matriz começa a valer (dd/mm/aaaa)."; return; }
     const linhas = GERM.linhasMatriz(R);
     const sem = R.naoCoube.reduce((s, x) => s + x.b.k, 0);
-    if (!confirm(`Gravar a matriz na planilha MATRIZ, válida desde ${valido}?\n\n${linhas.length} aula(s) de turma.${sem ? `\nAtenção: ${sem} aula(s) ainda sem lugar ficam de fora.` : ""}`)) return;
-    const bt = document.getElementById("gtAprovar"); bt.disabled = true; bt.textContent = "Gravando…";
-    const r = await window.apiAreaRestrita?.("matrizSalvar", { ano: String(GT.periodo).slice(0, 4), periodo: GT.periodo, validoDesde: valido, modo: GT.modo, obs, linhas });
-    bt.disabled = false; bt.textContent = "Aprovar e gravar na MATRIZ";
+    if (!confirm(`${situacao === "RASCUNHO" ? "Salvar como rascunho" : "Aprovar e gravar"} a matriz na planilha MATRIZ, válida desde ${valido}?\n\n${linhas.length} aula(s) de turma.${sem ? `\nAtenção: ${sem} aula(s) ainda sem lugar ficam de fora.` : ""}`)) return;
+    const bt = document.getElementById(situacao === "RASCUNHO" ? "gtRascunho" : "gtAprovar"), txt = bt.textContent; bt.disabled = true; bt.textContent = "Gravando…";
+    const r = await window.apiAreaRestrita?.("matrizSalvar", { ano: String(GT.periodo).slice(0, 4), periodo: GT.periodo, validoDesde: valido, modo: GT.modo, obs, linhas, situacao });
+    bt.disabled = false; bt.textContent = txt;
     if (!r || !r.ok) { er.hidden = false; er.textContent = r?.erro || "Não foi possível gravar."; return; }
-    GT.aprovado = { versao: r.versao, valido, aulas: r.aulas };
+    GT.aprovado = { versao: r.versao, valido, aulas: r.aulas, situacao: r.situacao || situacao }; GT.versaoSel = r.versao;
     window.avisarLeitor?.(`Matriz ${r.versao} gravada.`);
     gt_render();
 }

@@ -3281,3 +3281,11 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 .dem-esp-grade td{ text-align:center; }
 .dem-esp-grade caption{ text-align:left; font-weight:600; font-size:.875rem; padding-bottom:6px; }
 .dem-esp-grade input[type=checkbox]{ width:20px; height:20px; }
+
+/* nº 309 (item AZ): exceções do DAPE e horário livre */
+.gt-aula.gt-manual{ outline:2px dashed var(--warning, #b26a00); outline-offset:-2px; }
+.gt-livre{ font:inherit; font-size:.75rem; width:100%; min-height:28px; border:1px dashed var(--border); border-radius:8px; background:transparent; color:var(--text-muted, #5b6b63); cursor:pointer; opacity:.55; }
+.gt-livre:hover, .gt-livre:focus-visible{ opacity:1; border-color:var(--primary); color:var(--text); }
+.gt-livre-lista{ list-style:none; padding:0; margin:0; display:grid; gap:10px; max-height:60vh; overflow:auto; }
+.gt-livre-lista li{ border:1px solid var(--border); border-radius:10px; padding:8px 10px; }
+[data-theme="dark"] .dg-resumo .btn-secundario{ color:#e8f1ec !important; background:#1d2a24 !important; border-color:#7fa392 !important; }

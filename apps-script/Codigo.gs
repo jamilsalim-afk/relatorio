@@ -1582,17 +1582,20 @@ function matrizSalvar_(p, u) {
     const n = Math.max(0, abaV.getLastRow() - 1);
     versao = "V" + (n + 1);
     const agora = new Date();
-    abaV.appendRow([versao, agora, valido, texto_(p.modo || "DO_ZERO", 20), texto_(p.periodo || "", 10), "APROVADA", u.nome, texto_(p.obs || "", 300)]);
+    // nº 309 (item AZ): RASCUNHO (só guardar) ou APROVADA (a que vale)
+    const situacao = String(p.situacao || "").toUpperCase() === "RASCUNHO" ? "RASCUNHO" : "APROVADA";
+    abaV.appendRow([versao, agora, valido, texto_(p.modo || "DO_ZERO", 20), texto_(p.periodo || "", 10), situacao, u.nome, texto_(p.obs || "", 300)]);
     const valores = linhas.map(l => [versao, valido, texto_(l.mod, 20), texto_(l.turma, 80), texto_(l.dia, 5), texto_(l.horario, 20),
-      texto_(l.disciplina, 120), texto_(l.professor, 120), texto_(l.ambiente, 20), texto_(l.juncao, 10), texto_(l.anp, 5), "GERADOR", agora, u.nome]);
+      texto_(l.disciplina, 120), texto_(l.professor, 120), texto_(l.ambiente, 20), texto_(l.juncao, 10), texto_(l.anp, 5), l.origem === "DAPE" ? "DAPE" : "GERADOR", agora, u.nome]);
     const ini = Math.max(2, abaM.getLastRow() + 1);
     abaM.getRange(ini, 1, valores.length, valores[0].length).setValues(valores);
     abaM.getRange(ini, 2, valores.length, 1).setNumberFormat("@");
     abaV.getRange(abaV.getLastRow(), 3).setNumberFormat("@").setValue(valido);
   } finally { lock.releaseLock(); }
   try { CacheService.getScriptCache().remove("mestra"); } catch (e) {}
-  registrarLog_(u.siape, u.nome, "MATRIZ APROVADA", `${versao} (${ano}) válida desde ${valido}: ${linhas.length} aula(s)`);
-  return { ok: true, versao, aulas: linhas.length };
+  const sit = String(p.situacao || "").toUpperCase() === "RASCUNHO" ? "RASCUNHO" : "APROVADA";
+  registrarLog_(u.siape, u.nome, sit === "RASCUNHO" ? "MATRIZ SALVA (RASCUNHO)" : "MATRIZ APROVADA", `${versao} (${ano}) válida desde ${valido}: ${linhas.length} aula(s)`);
+  return { ok: true, versao, aulas: linhas.length, situacao: sit };
 }
 
 function demandaListar_(p, u) {

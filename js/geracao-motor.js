@@ -132,6 +132,35 @@
         b._pos = out;
         return out;
     }
+    // nº 309 (item AZ): todos os horários da modalidade, em qualquer turno (para a exceção do DAPE)
+    function posicoesTodas(E, b) {
+        if (b._posT) return b._posT;
+        const sl = slotsDe(E, b), out = [];
+        ["M", "T", "N"].forEach(t => {
+            const seq = sl.filter(s => s.turno === t && !s.especial);
+            for (let i = 0; i + b.k <= seq.length; i++) {
+                const run = seq.slice(i, i + b.k);
+                DIAS.forEach(d => out.push({ dia: d, turno: t, slots: run, primeiro: i === 0, ultimo: i + b.k === seq.length, seq }));
+            }
+        });
+        b._posT = out;
+        return out;
+    }
+    // choque de verdade (nunca liberado): turma, professor ou laboratório já ocupados nesse horário
+    function choqueEm(E, S, b, p) {
+        const ini = p.slots[0].ini, fim = p.slots[p.slots.length - 1].fim, bate = l => (l || []).some(x => x.bid !== b.id && x.ini < fim && ini < x.fim);
+        for (const t of b.turmas) if (bate((S.turma[t] || {})[p.dia])) return `a turma ${t} já tem aula nesse horário`;
+        if (bate((S.prof[b.prof] || {})[p.dia])) return "o professor já tem aula nesse horário";
+        if (b.amb && !b.anp && E.ambientes[b.amb]?.exclusivo && bate((S.amb[b.amb] || {})[p.dia])) return `${b.amb} já está ocupado nesse horário`;
+        return "";
+    }
+    // por que esta aula não cabe neste horário? { choque, motivo, foraTurno }
+    function explicar(E, S, b, p) {
+        const choque = choqueEm(E, S, b, p);
+        const foraTurno = !posicoes(E, b).some(q => q.dia === p.dia && q.slots[0].ini === p.slots[0].ini);
+        const motivo = choque || (foraTurno ? `fora do turno da turma (${p.turno === "M" ? "manhã" : p.turno === "T" ? "tarde" : "noite"} não está cadastrado para ela)` : motivoBloqueio(E, S, b, p));
+        return { choque, motivo: motivo || "", foraTurno };
+    }
 
     // v27.7 (nº 271): PRD e PGD são o DIA INTEIRO (sem aula em nenhum turno), como no
     // formulário dos professores (nº 273: o dia todo, noite incluída): PRD 1ª opção (regra de ouro), PRD 2ª opção (usada se a
@@ -489,7 +518,7 @@
     // (ex.: sexta à noite) e há ANP da mesma turma na 2ª (sexta à tarde), traz para a noite;
     // se o buraco for de 1 aula e só houver bloco de 2, troca com uma ANP de 1 que já está à noite
     function noiteSemVaga(E, S, blocos) {
-        const anps = blocos.filter(b => b.anp && !b.juncao && S.colocado[b.id]);
+        const anps = blocos.filter(b => b.anp && !b.juncao && !b.fixo && S.colocado[b.id]);
         const turmas = [...new Set(anps.map(b => b.turmas[0]))];
         turmas.forEach(t => {
             const pf = E.anpPref(t); if (pf.length < 2) return;
@@ -532,9 +561,17 @@
         const S = novoEstado(E);
         const naoCoube = [];
         // fixas (modo ajuste): entram primeiro, se ainda forem válidas
-        (fixas || []).forEach(f => {
+        blocos.forEach(b => { if (b.manual) { b.manual = null; b.fixo = false; } });
+        S.manuais = [];
+        // nº 309: primeiro as exceções do DAPE (forcar), depois as demais
+        (fixas || []).slice().sort((a, c) => (c.forcar ? 1 : 0) - (a.forcar ? 1 : 0)).forEach(f => {
             const b = blocos.find(x => !S.colocado[x.id] && x.k === f.k && x.anp === !!f.anp && norm(x.prof) === norm(f.prof) && x.dkeys.slice().sort().join() === f.dkeys.slice().sort().join());
             if (!b) return;
+            if (f.forcar) {
+                const p = posicoesTodas(E, b).find(q => q.dia === f.dia && norm(q.slots[0].h) === norm(f.h));
+                if (p && !choqueEm(E, S, b, p)) { const m = explicar(E, S, b, p).motivo; colocar(E, S, b, p); b.fixo = true; b.manual = m || "colocada pelo DAPE"; S.manuais.push(b.id); }
+                return;
+            }
             const p = posicoes(E, b).find(q => q.dia === f.dia && norm(q.slots[0].h) === norm(f.h));
             if (p && !motivoBloqueio(E, S, b, p)) colocar(E, S, b, p);
         });
@@ -576,7 +613,9 @@
             return true;
         };
         // v27.6: nunca divide para caber; o que não couber vai para "não coube"
-        ordem.forEach(b => { if (!escolher(b)) naoCoube.push(b); });
+        // nº 309: "abrir versão" só mostra a versão (não gera nada novo)
+        if (E._soFixas) ordem.forEach(b => naoCoube.push(b));
+        else ordem.forEach(b => { if (!escolher(b)) naoCoube.push(b); });
         // reparo: tira até duas aulas do caminho, coloca a que sobrou e recoloca as retiradas
         const choquesEm = (b, p) => {
             const ini = p.slots[0].ini, fim = p.slots[p.slots.length - 1].fim, ch = new Set();
@@ -628,9 +667,9 @@
                 if (encaixar(naoCoube[i], E._prof ?? 1, new Set())) naoCoube.splice(i, 1);
             }
         } };
-        reparar();
+        if (!E._soFixas) reparar();
         // último recurso: a regra de ouro do PRD/PGD cede (fica registrado e a tela avisa)
-        if (naoCoube.length) {
+        if (naoCoube.length && !E._soFixas) {
             E._relax = true;
             try {
                 for (let i = naoCoube.length - 1; i >= 0; i--) if (escolher(naoCoube[i])) naoCoube.splice(i, 1);
@@ -649,8 +688,7 @@
                 if (!encaixar(b, E._prof ?? 1, new Set())) colocar(E, S, b, p);
             });
         }
-        consolidar(E, S, blocos, nivel);
-        noiteSemVaga(E, S, blocos);
+        if (!E._soFixas) { consolidar(E, S, blocos, nivel); noiteSemVaga(E, S, blocos); }
         let total = 0;
         blocos.forEach(b => { const p = S.colocado[b.id]; if (p) { retirar(E, S, b); total += pontos(E, S, b, p); colocar(E, S, b, p); } });
         S.diasUm = diasUmaAula(E, S, blocos);
@@ -691,6 +729,7 @@
 
     function gerar(entrada, opcoes = {}) {
         const E = prepararEntrada(entrada);
+        E._soFixas = !!opcoes.soFixas;
         const blocos = prepararBlocos(E);
         const tentativas = opcoes.tentativas || 12;
         const rnd = sorteio(opcoes.semente || 20270217);
@@ -707,6 +746,7 @@
     // versão assíncrona: devolve o controle à tela entre as tentativas
     async function gerarAsync(entrada, opcoes = {}) {
         const E = prepararEntrada(entrada);
+        E._soFixas = !!opcoes.soFixas;
         const blocos = prepararBlocos(E);
         const tentativas = opcoes.tentativas || 12;
         const rnd = sorteio(opcoes.semente || 20270217);
@@ -716,6 +756,7 @@
             const nota = r.naoCoube.reduce((s, b) => s + b.k, 0) * 10000 + r.total;
             if (!melhor || nota < melhor.nota) melhor = { ...r, nota, tentativa: i + 1 };
             if (opcoes.aoProgredir) opcoes.aoProgredir(i + 1, tentativas, melhor);
+            if (E._soFixas) break;
             await new Promise(res => setTimeout(res, 0));
         }
         return resultado(E, blocos, melhor);
@@ -724,7 +765,7 @@
     function resultado(E, blocos, m) {
         const ids = new Set(m.S.divididos);
         return {
-            fixasFora: m.S.fixasFora || [], cedidos: m.S.cedidos || [], prd2: m.S.prd2 || [], prd3: m.S.prd3 || [], diasUm: m.S.diasUm || [],
+            manuais: m.S.manuais || [], fixasFora: m.S.fixasFora || [], cedidos: m.S.cedidos || [], prd2: m.S.prd2 || [], prd3: m.S.prd3 || [], diasUm: m.S.diasUm || [],
             juncoesDesfeitas: E.juncoesDesfeitas || [],
             E, blocos: m.blocos.filter(b => !ids.has(b.id)), todos: m.blocos, divididos: m.S.divididos.map(i => m.blocos[i]), S: m.S, tentativa: m.tentativa,
             naoCoube: m.naoCoube.map(b => ({ b, motivo: porQue(E, m.S, b) })),
@@ -763,13 +804,13 @@
             const p = R.S.colocado[b.id]; if (!p) return;
             p.slots.forEach(sl => b.turmas.forEach((t, i) => out.push({
                 turma: t, mod: R.E.turmas[t]?.mod || "", dia: p.dia, horario: sl.h, disciplina: b.discs[i], professor: b.prof,
-                ambiente: b.anp ? "" : (b.amb || ""), juncao: b.juncao || "", anp: b.anp ? "SIM" : ""
+                ambiente: b.anp ? "" : (b.amb || ""), juncao: b.juncao || "", anp: b.anp ? "SIM" : "", origem: b.manual ? "DAPE" : "GERADOR"
             })));
         });
         return out;
     }
 
-    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, parecerPrd, diasUmaAula };
+    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, parecerPrd, diasUmaAula, posicoesTodas, choqueEm, explicar };
     if (typeof module !== "undefined" && module.exports) module.exports = API;
     else raiz.GERM = API;
 })(typeof window !== "undefined" ? window : globalThis);
