@@ -19,6 +19,14 @@
    • Ordem: sugestões → ambiente exclusivo → junções → mais difíceis;
      várias tentativas com sorteio + reparo (tira uma aula do caminho e
      recoloca); fica a melhor (menos "não coube", depois menos pontos).
+   • v27.6 (nº 267/268, item AW): PRD e PGD da 1ª escolha (as duas
+     primeiras opções de cada) são regra de ouro — só cedem se não houver
+     outro jeito, e a tela avisa; nunca divide para caber (2 aulas nunca
+     viram 1+1, 3 nunca 1+1+1, 4 só 2+2): o que não couber vai para
+     "não coube"; professor concentrado em poucos dias; professor nunca
+     com 1 aula só no dia (passo de arrumação no fim); horário a evitar
+     (sexta à noite do Superior): sem bloco de 3 da mesma disciplina e no
+     máximo 2 aulas do mesmo professor (ANP primeiro).
    O motor não lê planilha nem tela: recebe tudo pronto (testável).
 ===================================================== */
 
@@ -37,7 +45,7 @@
         if (n === 1) return [1];
         if (n === 2) return /SEPARAD/.test(norm(regras.agrupar2)) ? [1, 1] : [2];
         if (n === 3) return /JUNTAS/.test(norm(pedido3)) ? [3] : [2, 1];
-        if (n === 4) return /JUNTAS|^4$/.test(norm(regras.agrupar4)) ? [3, 1] : [2, 2];
+        if (n === 4) return [2, 2];
         if (n === 5) return [3, 2];
         const r = []; let x = n;
         while (x > 0) { const k = x === 3 ? 3 : Math.min(2, x); r.push(k); x -= k; }
@@ -68,7 +76,17 @@
             const amb = ls.map(l => l.ambiente).find(Boolean) || "";
             const separar = [...new Set(ls.flatMap(l => String(l.separar || "").split(";").map(x => x.trim().toUpperCase()).filter(Boolean)))];
             const base = { prof, juncao: ehJ ? chave : "", turmas: ls.map(l => l.turma), discs: ls.map(l => l.disciplina), linhas: ls, separar };
-            dividir(comum - anp, dem.agrup3, dem.agrup5, E.regras).forEach((k, n) => blocos.push({ ...base, id: id++, k, amb, anp: false, parte: n }));
+            // v27.7 (nº 272): aula FIXA (sugestão com disciplina): os blocos seguem o pedido, dia e horário
+            const fx = !ehJ ? (E.fixasIdx || {})[`${norm(prof)}|${norm(ls[0].turma)}|${norm(ls[0].disciplina)}`] : null;
+            let resto = comum - anp;
+            if (fx) Object.entries(fx).forEach(([dia, inis]) => {
+                inis.sort((a, c) => a - c);
+                let run = [inis[0]];
+                const fecha = () => { if (run.length && run.length <= resto) { blocos.push({ ...base, id: id++, k: run.length, amb, anp: false, parte: 70 + blocos.length, fixDia: dia, fixIni: run[0] }); resto -= run.length; } };
+                for (let i = 1; i < inis.length; i++) { if (inis[i] - inis[i - 1] <= 80) run.push(inis[i]); else { fecha(); run = [inis[i]]; } }
+                fecha();
+            });
+            dividir(resto, dem.agrup3, dem.agrup5, E.regras).forEach((k, n) => blocos.push({ ...base, id: id++, k, amb, anp: false, parte: n }));
             for (let a = 0; a < anp; a++) blocos.push({ ...base, id: id++, k: 1, amb: "", anp: true, parte: 90 + a });
             // junção com aulas diferentes: o que sobra de cada turma vira bloco próprio
             if (ehJ) ls.forEach(l => { const resto = l.aulas - comum; dividir(resto, dem.agrup3, dem.agrup5, E.regras).forEach((k, n) => blocos.push({ prof, juncao: "", turmas: [l.turma], discs: [l.disciplina], linhas: [l], separar, id: id++, k, amb: l.ambiente || "", anp: false, parte: 50 + n })); });
@@ -80,7 +98,7 @@
 
     /* ---------- estado ---------- */
     function novoEstado(E) {
-        return { prof: {}, turma: {}, amb: {}, sep: {}, disc: {}, colocado: {}, divididos: [] };
+        return { prof: {}, turma: {}, amb: {}, sep: {}, disc: {}, colocado: {}, divididos: [], cedidos: [] };
     }
     const lst = (o, k, d) => ((o[k] = o[k] || {})[d] = o[k][d] || []);
 
@@ -113,6 +131,43 @@
         return out;
     }
 
+    // v27.7 (nº 271): PRD e PGD são o DIA INTEIRO (sem aula em nenhum turno), como no
+    // formulário dos professores (nº 273: o dia todo, noite incluída): PRD 1ª opção (regra de ouro), PRD 2ª opção (usada se a
+    // 1ª ceder). nº 274: PGD — regra de prata = o dia todo livre (preferência forte);
+    // regra de bronze = no mínimo 2 turnos livres no dia (no máximo 1 turno com aula).
+    // Aceita o formato antigo "SEX-M" (vira "SEX").
+    const diasDe = l => [...new Set((l || []).map(x => String(x || "").split("-")[0].trim().toUpperCase()).filter(Boolean))];
+    function prdDias(dem) {
+        if (!dem) return { p1: "", p2: "", g: "" };
+        if (!dem._dias) { const p = diasDe(dem.prd), g = diasDe(dem.pgd); dem._dias = { p1: p[0] || "", p2: p[1] || "", g: g.find(x => x !== p[0]) || "" }; }
+        return dem._dias;
+    }
+    function prdOuro(dem) {
+        if (!dem) return new Set();
+        if (!dem._ouro) { const d = prdDias(dem); dem._ouro = new Set([d.p1].filter(Boolean)); }   // ouro: só o PRD
+        return dem._ouro;
+    }
+    // situação do PRD/PGD no horário: o que cedeu (com as aulas), quem ficou com o PRD na 2ª opção
+    // e quem ficou com o PGD em 2 turnos (bronze)
+    function situacaoPrd(E, S, blocos) {
+        const cedidos = [], segunda = [], pgdBronze = [];
+        const aulasNo = (pr, dia) => blocos.filter(b => b.prof === pr && S.colocado[b.id]?.dia === dia);
+        Object.entries(E.profs || {}).forEach(([pr, dem]) => {
+            if (!dem) return;
+            const d = prdDias(dem), oc = dia => ((S.prof[pr] || {})[dia] || []).length > 0;
+            if (d.g && oc(d.g)) {
+                const turnos = new Set(((S.prof[pr] || {})[d.g] || []).map(x => x.turno));
+                if (turnos.size <= 1) pgdBronze.push({ prof: pr, dia: d.g, turno: [...turnos][0] });
+                else cedidos.push({ prof: pr, tipo: "PGD", dia: d.g, blocos: aulasNo(pr, d.g) });
+            }
+            if (d.p1 && oc(d.p1)) {
+                if (d.p2 && d.p2 !== d.g && !oc(d.p2)) segunda.push({ prof: pr, dia: d.p2 });
+                else cedidos.push({ prof: pr, tipo: "PRD", dia: d.p1, blocos: aulasNo(pr, d.p1) });
+            }
+        });
+        return { cedidos, segunda, pgdBronze };
+    }
+
     /* ---------- regras de ouro ---------- */
     function motivoBloqueio(E, S, b, p) {
         const R = E.regras, dia = p.dia, dIdx = DIAS.indexOf(dia);
@@ -141,6 +196,16 @@
             const pt = dem.pontas || [];
             if (p.primeiro && pt.includes(`${dia}-${p.turno}-INI`)) return "professor não pode a 1ª aula";
             if (p.ultimo && pt.includes(`${dia}-${p.turno}-FIM`)) return "professor não pode a última aula";
+            // PRD/PGD da 1ª escolha: regra de ouro (só cede no passo final, com aviso)
+            if (!E._relax && prdOuro(dem).has(dia)) return "dia de PRD do professor";
+            // PGD, regra de bronze: no dia do PGD, aula em 1 turno só (sobram 2 turnos livres)
+            if (!E._relax && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
+        }
+        // horário a evitar (ex.: sexta à noite do Superior): sem bloco de 3 e no máximo 2 aulas do professor
+        if (!b.anp && E.evitar(b.turmas[0]).includes(`${dia}-${p.turno}`)) {
+            if (b.k >= 3) return "bloco de 3 no horário a evitar";
+            const ja = oc.filter(x => x.turno === p.turno && !x.anp).length;
+            if (ja + b.k > (R.evitarMaxProf || 2)) return "professor já tem 2 aulas no horário a evitar";
         }
         const turnos = new Set(oc.map(x => x.turno)); turnos.add(p.turno);
         if (turnos.has("M") && turnos.has("N")) return "manhã e noite no mesmo dia";
@@ -148,7 +213,7 @@
         const todos = oc.concat([{ ini, fim }]);
         const j0 = Math.min(...todos.map(x => x.ini)), j1 = Math.max(...todos.map(x => x.fim));
         if (R.jornadaMin && j1 - j0 > R.jornadaMin) return "jornada acima do máximo";
-        if (R.maxAulasDia && oc.length + b.k > R.maxAulasDia) return "professor no máximo de aulas do dia";
+        if (R.maxAulasDia && !E._fixando && oc.length + b.k > R.maxAulasDia) return "professor no máximo de aulas do dia";   // aula fixa: o máximo não vale (nº 273)
         if (R.interMin) {
             const ant = dIdx > 0 ? (S.prof[pr] || {})[DIAS[dIdx - 1]] || [] : [];
             if (ant.length && j0 + 1440 - Math.max(...ant.map(x => x.fim)) < R.interMin) return "interjornada (descanso) insuficiente";
@@ -168,14 +233,18 @@
         return "";
     }
 
+    const oc0 = (S, pr, dia) => ((S.prof[pr] || {})[dia] || []).length;
     /* ---------- pontos (quanto menor, melhor) ---------- */
     function pontos(E, S, b, p) {
         const dem = E.profs[b.prof] || null, dia = p.dia, chave = `${dia}-${p.turno}`;
         let s = 0;
         const n = b.k;
         if (dem) {
-            const w = [50, 30, 12];
-            [dem.prd || [], dem.pgd || []].forEach(l => l.forEach((x, i) => { if (x === chave) s += (w[i] || 10) * n; }));
+            if (prdOuro(dem).has(dia)) s += 400 * n;   // só acontece quando a regra de ouro cedeu
+            const pd = prdDias(dem);
+            // PGD, regra de prata: o dia todo livre (preferência forte); o 1º turno usado custa caro
+            if (pd.g === dia) s += (oc0(S, b.prof, dia) ? 20 : 250) + 20 * n;
+            if (pd.p2 && dia === pd.p2) s += (((S.prof[b.prof] || {})[pd.p1] || []).length ? 300 : 8) * n;   // 2ª opção do PRD
             const dv = (dem.disp || {})[chave];
             if (dv && dv.v === "Evitar") s += 15 * n;
             if (dv && dv.v === "Prefiro") s -= 4 * n;
@@ -191,13 +260,14 @@
             const i = prefs.indexOf(chave);
             s += i === 0 ? -30 : i > 0 ? -15 : 10;
         } else {
-            if (E.evitar(b.turmas[0]).includes(chave)) s += 25 * n;
+            if (E.evitar(b.turmas[0]).includes(chave)) s += 40 * n;
             if (b.amb && E.ambientes[b.amb]?.turno && E.ambientes[b.amb].turno !== p.turno) s += 10;
         }
         if (p.slots.some(x => x.soPedido)) s += 20 * p.slots.filter(x => x.soPedido).length;
         // poucos dias e poucas noites por professor
         const ocDia = (S.prof[b.prof] || {})[dia] || [];
-        if (!ocDia.length) s += 6;
+        // professor em poucos dias; 1 aula sozinha num dia novo custa mais
+        if (!ocDia.length) s += 30 + (n === 1 ? 40 : 0);
         if (p.turno === "N" && !ocDia.some(x => x.turno === "N")) s += 25;
         // janelas (buracos) na turma e no professor, no turno
         const buraco = (lista, ini, fim) => {
@@ -221,7 +291,7 @@
         const ini = p.slots[0].ini, fim = p.slots[p.slots.length - 1].fim;
         const it = { bid: b.id, ini, fim, turno: p.turno, prof: b.prof };
         p.slots.forEach(sl => {
-            const um = { bid: b.id, ini: sl.ini, fim: sl.fim, turno: p.turno, prof: b.prof };
+            const um = { bid: b.id, ini: sl.ini, fim: sl.fim, turno: p.turno, prof: b.prof, anp: !!b.anp };
             lst(S.prof, b.prof, p.dia).push(um);
             b.turmas.forEach(t => lst(S.turma, t, p.dia).push(um));
         });
@@ -254,6 +324,51 @@
         return top.join("; ");
     }
 
+    // dias em que o professor iria à escola para 1 aula só
+    function diasUmaAula(E, S, blocos) {
+        const out = [];
+        Object.entries(S.prof).forEach(([pr, ds]) => {
+            const tot = Object.values(ds).reduce((a, l) => a + l.length, 0);
+            if (tot < 2) return;   // professor com 1 aula na semana: não tem como
+            Object.entries(ds).forEach(([dia, l]) => { if (l.length === 1) out.push({ prof: pr, dia, bid: l[0].bid }); });
+        });
+        return out;
+    }
+    // arrumação final: tira o professor de dias com 1 aula só (muda a aula de dia ou traz outra para junto)
+    function consolidar(E, S, blocos, nivel) {
+        const pode = o => o && !o.fixo && nivel(o) !== 0;
+        for (let volta = 0; volta < 3; volta++) {
+            const lista = diasUmaAula(E, S, blocos);
+            if (!lista.length) return;
+            let mudou = false;
+            lista.forEach(({ prof, dia, bid }) => {
+                const ds = S.prof[prof] || {};
+                if (((ds[dia]) || []).length !== 1) return;
+                const b = blocos[bid];
+                // 1) leva a aula sozinha para um dia em que o professor já está
+                if (pode(b)) {
+                    const antes = S.colocado[b.id];
+                    retirar(E, S, b);
+                    const c = candidatos(E, S, b).filter(x => x.p.dia !== dia && ((S.prof[prof] || {})[x.p.dia] || []).length >= 1);
+                    if (c.length) { colocar(E, S, b, c[0].p); mudou = true; return; }
+                    colocar(E, S, b, antes);
+                }
+                // 2) traz para este dia outra aula do professor de um dia que fica com 2 ou mais (ou vazio)
+                for (const o of blocos) {
+                    if (o.prof !== prof || o.id === bid || !pode(o)) continue;
+                    const po = S.colocado[o.id]; if (!po || po.dia === dia) continue;
+                    const resta = ((S.prof[prof] || {})[po.dia] || []).length - o.k;
+                    if (resta === 1) continue;
+                    retirar(E, S, o);
+                    const c = candidatos(E, S, o).filter(x => x.p.dia === dia);
+                    if (c.length) { colocar(E, S, o, c[0].p); mudou = true; return; }
+                    colocar(E, S, o, po);
+                }
+            });
+            if (!mudou) return;
+        }
+    }
+
     /* ---------- uma tentativa ---------- */
     function tentativa(E, blocosBase, rnd, fixas) {
         const blocos = blocosBase.slice();
@@ -265,6 +380,15 @@
             if (!b) return;
             const p = posicoes(E, b).find(q => q.dia === f.dia && norm(q.slots[0].h) === norm(f.h));
             if (p && !motivoBloqueio(E, S, b, p)) colocar(E, S, b, p);
+        });
+        // aulas fixas (pedido do professor com disciplina): entram antes de tudo, no dia e horário pedidos
+        S.fixasFora = [];
+        blocos.filter(b => b.fixDia && !S.colocado[b.id]).forEach(b => {
+            const p = posicoes(E, b).find(q => q.dia === b.fixDia && q.slots[0].ini === b.fixIni);
+            E._relax = true; E._fixando = true;   // o próprio professor pediu: o PRD/PGD dele e o máximo de aulas por dia não impedem
+            const m = p ? motivoBloqueio(E, S, b, p) : "horário pedido não existe no turno da turma";
+            E._relax = false; E._fixando = false;
+            if (p && !m) { colocar(E, S, b, p); b.fixo = true; } else { b.fixo = false; S.fixasFora.push({ b, motivo: m }); }
         });
         const nivel = b => (E.sugIdx[norm(b.prof)] && b.turmas.some(t => [...E.sugIdx[norm(b.prof)]].some(k => k.endsWith("|" + norm(t))))) ? 0
             : (b.amb && !b.anp && E.ambientes[b.amb]?.exclusivo) ? 1 : b.juncao ? 2 : b.anp ? 4 : 3;
@@ -292,20 +416,8 @@
             colocar(E, S, b, top[Math.floor(rnd() * top.length)].p);
             return true;
         };
-        ordem.forEach(b => {
-            if (escolher(b)) return;
-            // não coube junto: divide (3 → 2 + 1, 2 → 1 + 1) e avisa na tela
-            if (b.k > 1 && !b.filhoDe) {
-                const partes = b.k === 3 ? [2, 1] : b.k === 2 ? [1, 1] : [b.k - 1, 1];
-                const novos = partes.map((k, i) => ({ ...b, id: blocos.length + i, k, filhoDe: b.id, _pos: null, _lib: null }));
-                novos.forEach(n => blocos.push(n));
-                const ok = novos.map(escolher);
-                if (ok.every(Boolean)) { S.divididos.push(b.id); return; }
-                novos.forEach((n, i) => { if (ok[i]) retirar(E, S, n); });
-                novos.forEach(n => { n.descartado = true; });
-            }
-            naoCoube.push(b);
-        });
+        // v27.6: nunca divide para caber; o que não couber vai para "não coube"
+        ordem.forEach(b => { if (!escolher(b)) naoCoube.push(b); });
         // reparo: tira até duas aulas do caminho, coloca a que sobrou e recoloca as retiradas
         const choquesEm = (b, p) => {
             const ini = p.slots[0].ini, fim = p.slots[p.slots.length - 1].fim, ch = new Set();
@@ -317,36 +429,74 @@
             b.dkeys.forEach(dk => ((S.disc[dk] || {})[p.dia] || []).forEach(x => ch.add(x.bid)));
             return [...ch];
         };
-        for (let volta = 0; volta < 4 && naoCoube.length; volta++) {
-            for (let i = naoCoube.length - 1; i >= 0; i--) {
-                const b = naoCoube[i];
-                let resolvido = false;
-                const ps = posicoes(E, b).slice().sort(() => rnd() - 0.5);
-                for (const p of ps) {
-                    const ch = choquesEm(b, p);
-                    if (!ch.length || ch.length > 2) continue;
-                    const outros = ch.map(id => blocos[id]);
-                    if (outros.some(o => !o || nivel(o) === 0 || o.fixo)) continue;
-                    const antes = outros.map(o => S.colocado[o.id]);
-                    outros.forEach(o => retirar(E, S, o));
-                    if (motivoBloqueio(E, S, b, p)) { outros.forEach((o, k) => colocar(E, S, o, antes[k])); continue; }
-                    colocar(E, S, b, p);
-                    const novos = [];
-                    for (const o of outros) {
-                        const c2 = candidatos(E, S, o).filter(x => !(x.p.dia === S.colocado[b.id].dia && false));
-                        if (!c2.length) break;
-                        colocar(E, S, o, c2[0].p); novos.push(o);
-                    }
-                    if (novos.length === outros.length) { resolvido = true; break; }
-                    novos.forEach(o => retirar(E, S, o)); retirar(E, S, b);
-                    outros.forEach((o, k) => colocar(E, S, o, antes[k]));
+        // reparo em cadeia: para colocar b, tira até 2 aulas do caminho; cada retirada
+        // procura outro lugar e, se não achar, tenta o mesmo truque (profundidade limitada)
+        let orc = 0;
+        // diário de mudanças: desfaz tudo o que a cadeia mexeu quando ela não dá certo
+        const diario = [];
+        const pôr = (x, p) => { colocar(E, S, x, p); diario.push([x, null]); };
+        const tirar = x => { const p = S.colocado[x.id]; retirar(E, S, x); diario.push([x, p]); };
+        const desfazer = marca => { while (diario.length > marca) { const [x, p] = diario.pop(); if (p) colocar(E, S, x, p); else retirar(E, S, x); } };
+        const encaixar = (b, prof, proib) => {
+            const ps = posicoes(E, b).slice().sort(() => rnd() - 0.5);
+            for (const p of ps) {
+                if (orc-- <= 0) return false;
+                const ch = choquesEm(b, p);
+                if (!ch.length || ch.length > 2 || ch.some(id => proib.has(id))) continue;
+                const outros = ch.map(id => blocos[id]);
+                if (outros.some(o => !o || nivel(o) === 0 || o.fixo)) continue;
+                const marca = diario.length;
+                outros.forEach(tirar);
+                if (motivoBloqueio(E, S, b, p)) { desfazer(marca); continue; }
+                pôr(b, p);
+                const p2 = new Set(proib); p2.add(b.id);
+                let ok = true;
+                for (const o of outros) {
+                    const c2 = candidatos(E, S, o);
+                    if (c2.length) { pôr(o, c2[0].p); continue; }
+                    if (prof > 0 && encaixar(o, prof - 1, p2)) continue;
+                    ok = false; break;
                 }
-                if (resolvido) naoCoube.splice(i, 1);
+                if (ok) return true;
+                desfazer(marca);
             }
+            return false;
+        };
+        const reparar = () => { for (let volta = 0; volta < 4 && naoCoube.length; volta++) {
+            for (let i = naoCoube.length - 1; i >= 0; i--) {
+                orc = E._orc || 2000;
+                diario.length = 0;
+                if (encaixar(naoCoube[i], E._prof ?? 1, new Set())) naoCoube.splice(i, 1);
+            }
+        } };
+        reparar();
+        // último recurso: a regra de ouro do PRD/PGD cede (fica registrado e a tela avisa)
+        if (naoCoube.length) {
+            E._relax = true;
+            try {
+                for (let i = naoCoube.length - 1; i >= 0; i--) if (escolher(naoCoube[i])) naoCoube.splice(i, 1);
+                reparar();
+            } finally { E._relax = false; }
+            // devolve o PRD/PGD sempre que der: tenta tirar de lá as aulas que entraram cedendo
+            blocos.forEach(b => {
+                const p = S.colocado[b.id]; if (!p || b.fixo || nivel(b) === 0) return;
+                const dm = E.profs[b.prof], pg = prdDias(dm).g;
+                const quebraPgd = pg === p.dia && new Set(((S.prof[b.prof] || {})[p.dia] || []).map(x => x.turno)).size > 1;
+                if (!prdOuro(dm).has(p.dia) && !quebraPgd) return;
+                retirar(E, S, b);
+                const c = candidatos(E, S, b);
+                if (c.length) { colocar(E, S, b, c[0].p); return; }
+                orc = E._orc || 2000; diario.length = 0;
+                if (!encaixar(b, E._prof ?? 1, new Set())) colocar(E, S, b, p);
+            });
         }
+        consolidar(E, S, blocos, nivel);
         let total = 0;
         blocos.forEach(b => { const p = S.colocado[b.id]; if (p) { retirar(E, S, b); total += pontos(E, S, b, p); colocar(E, S, b, p); } });
-        total += 15 * S.divididos.length;
+        S.diasUm = diasUmaAula(E, S, blocos);
+        const sp = situacaoPrd(E, S, blocos);
+        S.cedidos = sp.cedidos; S.prd2 = sp.segunda; S.pgdBronze = sp.pgdBronze;
+        total += 150 * S.diasUm.length + 500 * S.cedidos.length + 60 * S.prd2.length + 80 * S.pgdBronze.length;
         return { S, naoCoube, total, blocos: blocos.filter(b => !b.descartado) };
     }
 
@@ -355,6 +505,13 @@
         E.regras = E.regras || {};
         // índice das sugestões por professor: "DIA|HORARIO|TURMA"
         E.sugIdx = {};
+        // aulas fixas: sugestões que trazem a disciplina (prof|turma|disciplina → dia → inícios)
+        E.fixasIdx = {};
+        (E.sugestoes || []).filter(s => s.disc).forEach(s => {
+            const k = `${norm(s.prof)}|${norm(s.turma)}|${norm(s.disc)}`, ini = faixa(s.h)[0];
+            if (ini == null) return;
+            ((E.fixasIdx[k] = E.fixasIdx[k] || {})[s.dia] = E.fixasIdx[k][s.dia] || []).push(ini);
+        });
         (E.sugestoes || []).forEach(s => { (E.sugIdx[norm(s.prof)] = E.sugIdx[norm(s.prof)] || new Set()).add(`${s.dia}|${norm(s.h)}|${norm(s.turma)}`); });
         // acordos MESMO_DIA (nos dois sentidos)
         E.acordos = {};
@@ -404,6 +561,7 @@
     function resultado(E, blocos, m) {
         const ids = new Set(m.S.divididos);
         return {
+            fixasFora: m.S.fixasFora || [], cedidos: m.S.cedidos || [], prd2: m.S.prd2 || [], diasUm: m.S.diasUm || [],
             juncoesDesfeitas: E.juncoesDesfeitas || [],
             E, blocos: m.blocos.filter(b => !ids.has(b.id)), todos: m.blocos, divididos: m.S.divididos.map(i => m.blocos[i]), S: m.S, tentativa: m.tentativa,
             naoCoube: m.naoCoube.map(b => ({ b, motivo: porQue(E, m.S, b) })),
@@ -418,10 +576,9 @@
         let prdOk = 0, prdTot = 0;
         Object.entries(E.profs).forEach(([pr, d]) => {
             if (!d) return;
-            [(d.prd || [])[0], (d.prd || [])[1], (d.pgd || [])[0], (d.pgd || [])[1]].filter(Boolean).forEach(k => {
-                const [dia, t] = k.split("-"); prdTot++;
-                if (!((S.prof[pr] || {})[dia] || []).some(x => x.turno === t)) prdOk++;
-            });
+            const pd = prdDias(d), livre = dia => !((S.prof[pr] || {})[dia] || []).length;
+            if (pd.p1) { prdTot++; if (livre(pd.p1) || (pd.p2 && livre(pd.p2))) prdOk++; }
+            if (pd.g) { prdTot++; if (new Set(((S.prof[pr] || {})[pd.g] || []).map(x => x.turno)).size <= 1) prdOk++; }   // PGD: prata ou bronze
         });
         let sugTot = 0, sugOk = 0;
         (E.sugestoes || []).forEach(s => {
@@ -432,7 +589,8 @@
         });
         let noites = 0;
         Object.values(S.prof).forEach(ds => Object.values(ds).forEach(l => { if (l.some(x => x.turno === "N")) noites++; }));
-        return { aulas, colocadas, naoCoube: R.naoCoube.reduce((s, x) => s + x.b.k, 0), prdOk, prdTot, sugOk, sugTot, noites, pontos: R.total };
+        return { aulas, colocadas, naoCoube: R.naoCoube.reduce((s, x) => s + x.b.k, 0), prdOk, prdTot, sugOk, sugTot, noites, pontos: R.total,
+            prdCedidos: (S.cedidos || []).length, diasUmaAula: (S.diasUm || []).length };
     }
 
     // linhas da matriz (uma por aula de cada turma)
@@ -448,7 +606,7 @@
         return out;
     }
 
-    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir };
+    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, diasUmaAula };
     if (typeof module !== "undefined" && module.exports) module.exports = API;
     else raiz.GERM = API;
 })(typeof window !== "undefined" ? window : globalThis);

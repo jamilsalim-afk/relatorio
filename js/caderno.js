@@ -99,8 +99,8 @@ function cad_render(box) {
           <td>${cad_esc(i.professor)}${i.turma ? `<br><small>${cad_esc(i.turma)}</small>` : ""}</td><td class="cad-texto">${cad_esc(i.texto)}</td>
           <td>${cad_esc(i.situacao || "—")}</td><td><button type="button" class="btn-secundario" data-cad="editar-${cad_esc(i.id)}">Editar</button></td></tr>`).join("")}
         </tbody></table></div>` : `<p class="relatorio-placeholder">${CAD.itens.length ? "Nada encontrado com essa busca." : "O caderno está vazio."}</p>`}
-      <dialog id="cadDialogo" class="a11y-dialogo" aria-labelledby="cadTitulo"><form id="cadForm" class="avd-form">
-        <h2 id="cadTitulo">Caderno</h2>
+      <dialog id="cadDialogo" class="saga-janela" aria-labelledby="cadTitulo"><form id="cadForm" class="avd-form">
+        <div class="janela-topo"><h2 id="cadTitulo">Caderno</h2><button type="button" class="janela-fechar" data-fechar aria-label="Fechar"><span aria-hidden="true">×</span></button></div><div class="janela-corpo">
         <div class="avd-linha"><label class="campo">Tipo<select id="cadTipo"><option value="ANOTACAO">Anotação</option><option value="PROGRAMACAO">Programação (com período)</option></select></label>
           <label class="campo">Assunto<input id="cadAss" list="cadAssuntos" maxlength="60"><datalist id="cadAssuntos">${CAD_ASSUNTOS.map(a => `<option value="${a}">`).join("")}</datalist></label></div>
         <label class="campo">Professor<select id="cadProf"><option value="">—</option>${cad_professores().map(n => `<option>${cad_esc(n)}</option>`).join("")}</select></label>
@@ -109,7 +109,7 @@ function cad_render(box) {
           <label class="campo" id="cadSitCampo">Situação<select id="cadSit">${CAD_SITUACOES.map(s => `<option>${s}</option>`).join("")}</select></label></div>
         <label class="campo">Anotação<textarea id="cadTexto" rows="4" maxlength="2000" required></textarea></label>
         <p class="ch-aviso" id="cadErro" role="alert" hidden></p>
-        <div class="avd-botoes"><button type="button" class="btn-secundario" id="cadExcluir" hidden>Excluir</button>
+        </div><div class="avd-botoes janela-rodape"><button type="button" class="btn-secundario" id="cadExcluir" hidden>Excluir</button>
           <button type="button" class="btn-secundario" id="cadCancelar">Cancelar</button><button type="submit" class="btn-pdf" id="cadSalvar">Salvar</button></div>
       </form></dialog>`;
     const $ = id => document.getElementById(id);
@@ -123,7 +123,7 @@ function cad_render(box) {
         $("cadIni").value = cad_iso(item?.inicio) || new Date().toISOString().slice(0, 10); $("cadFim").value = cad_iso(item?.fim);
         $("cadSit").value = item?.situacao || "Prevista"; $("cadTexto").value = item?.texto || "";
         $("cadExcluir").hidden = !item; $("cadErro").hidden = true; tipoMuda();
-        $("cadDialogo").showModal(); $("cadAss").focus();
+        saga_abrirJanela($("cadDialogo")); $("cadAss").focus();
     };
     box.querySelectorAll("[data-cad]").forEach(b => b.onclick = async () => {
         const v = b.dataset.cad;

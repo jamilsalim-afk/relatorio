@@ -1404,20 +1404,21 @@ function turmaListar_(p, u) {
   abaGarantida_("Turmas");
   const per = String(p.periodo || "").trim();
   const turmas = linhas_("Turmas").filter(r => !per || r["Período"] === per)
-    .map(r => ({ periodo: r["Período"], turma: r["Turma"], dados: json_(r["Dados"]), atualizadoEm: r["Atualizado em"], por: r["Por"] }));
+    .map(r => ({ periodo: r["Período"], turma: String(r["Turma"] || "").replace(/\s*✓\s*$/, ""), dados: json_(r["Dados"]), atualizadoEm: r["Atualizado em"], por: r["Por"] }));
   return { ok: true, turmas };
 }
 
 function turmaSalvar_(p, u) {
   if (!ehDape_(u)) return { ok: false, erro: "Só o DAPE altera as turmas." };
-  const per = String(p.periodo || "").trim(), turma = texto_(p.turma, 120);
+  const per = String(p.periodo || "").trim(), turma = texto_(String(p.turma || "").replace(/\s*✓\s*$/, ""), 120);   // v27.3: sem a marca "✓"
   if (!periodoValido_(per) || !turma) return { ok: false, erro: "Período ou turma inválidos." };
   const dados = JSON.stringify(p.dados || {});
   if (dados.length > 45000) return { ok: false, erro: "Dados grandes demais para uma turma." };
   const aba = abaGarantida_("Turmas");
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
-    const r = linhas_("Turmas").find(x => x["Período"] === per && semAcento_(x["Turma"]) === semAcento_(turma));
+    const limpo = t => String(t || "").replace(/\s*✓\s*$/, "");
+    const r = linhas_("Turmas").find(x => x["Período"] === per && semAcento_(limpo(x["Turma"])) === semAcento_(turma));
     const linha = [per, turma, dados, new Date(), u.nome];
     if (r) aba.getRange(r._linha, 1, 1, 5).setValues([linha]); else aba.appendRow(linha);
   } finally { lock.releaseLock(); }
@@ -1440,7 +1441,7 @@ function turmaBloqueios_() {
           const c = d.celulas[k] || {};
           if (c.estado !== "bloqueado" && c.estado !== "dape") return;
           const [dia, horario] = k.split("|");
-          lista.push({ periodo: r["Período"], turma: r["Turma"], dia, horario, estado: c.estado,
+          lista.push({ periodo: r["Período"], turma: String(r["Turma"] || "").replace(/\s*✓\s*$/, ""), dia, horario, estado: c.estado,
             motivo: String(c.motivo || "").slice(0, 40), freq: c.freq || "semanal", ref: c.ref || "", inicio: c.inicio || "", fim: c.fim || "" });
         });
       });

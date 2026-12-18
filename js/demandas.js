@@ -29,9 +29,11 @@ const DEM_AGRUP5 = ["", "Juntas (5 aulas)", "Separadas (3 + 2)", "Indiferente"];
 const dem_rotuloPonta = k => { const [d, t, p] = String(k).split("-"); return `${(DEM_DIAS.find(x => x[0] === d) || [, d])[1]} ${(DEM_TURNOS.find(x => x[0] === t) || [, t])[1].toLowerCase()}, ${p === "INI" ? "1ª aula" : "última aula"}`; };
 const dem_esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const dem_api = (a, d) => window.apiAreaRestrita ? window.apiAreaRestrita(a, d) : Promise.resolve({ ok: false, erro: "Área restrita indisponível." });
-// opções de PRD/PGD: dia + turno (sem noite, como hoje)
-const DEM_OPC_PRD = DEM_DIAS.filter(d => d[0] !== "SAB").flatMap(([d, dn]) => [["M", "cedo"], ["T", "tarde"]].map(([t, tn]) => [`${d}-${t}`, `${dn} ${tn}`]));
-const dem_rotuloPrd = v => (DEM_OPC_PRD.find(x => x[0] === v) || [, v || "—"])[1];
+// v27.7 (nº 271): PRD e PGD são o DIA INTEIRO, como no formulário dos professores
+// (PRD 1ª e 2ª opção; PGD um dia). Dados antigos "SEX-M"/"SEX-T" viram "SEX".
+const DEM_OPC_PRD = DEM_DIAS.filter(d => d[0] !== "SAB").map(([d, dn]) => [d, `${dn}-feira`]);
+const dem_prdDias = l => [...new Set((l || []).map(x => String(x || "").split("-")[0].trim().toUpperCase()).filter(Boolean))];
+const dem_rotuloPrd = v => (DEM_OPC_PRD.find(x => x[0] === String(v || "").split("-")[0]) || [, v || "—"])[1];
 
 /* ---------- cartão do professor ---------- */
 async function dem_atualizarCartao() {
@@ -67,7 +69,7 @@ function dem_formHTML(d, soLeitura) {
     const ind = ["", "Indiferente"];
     const num = (n0, n1) => [ind, ...Array.from({ length: n1 - n0 + 1 }, (_, i) => String(n0 + i))];
     const sec = (n, titulo, corpo) => `<fieldset class="dem-sec"><legend><span class="dem-num" aria-hidden="true">${n}</span> ${titulo}</legend>${corpo}</fieldset>`;
-    const prdSel = (tipo, i) => campo(`dem_${tipo}${i}`, `${i + 1}ª opção`, sel(`dem_${tipo}${i}`, [["", "—"], ...DEM_OPC_PRD], (d[tipo] || [])[i]));
+    const prdSel = (tipo, i, rot) => campo(`dem_${tipo}${i}`, rot || `${i + 1}ª opção`, sel(`dem_${tipo}${i}`, [["", "—"], ...DEM_OPC_PRD], dem_prdDias(d[tipo])[i]));
     const disp = d.disp || {};
     const pos = d.posicao || {};
     const imp = d.imped || {};
@@ -88,8 +90,8 @@ function dem_formHTML(d, soLeitura) {
         ${campo("dem_agrup3", "Disciplinas de 3 aulas semanais", sel("dem_agrup3", DEM_AGRUP3, d.agrup3))}
         ${campo("dem_agrup5", "Disciplinas de 5 aulas semanais", sel("dem_agrup5", DEM_AGRUP5, d.agrup5))}
       </div><p class="rad-nota">Disciplinas de 4 aulas são divididas em 2 + 2, salvo pedido seu nas observações.</p>`)}
-    ${sec(3, "PRD", `<p class="rad-nota">Escolha dia e turno. Dois turnos no mesmo dia viram o dia inteiro. Não há PRD à noite. PRD e PGD nunca no mesmo turno.</p><div class="tur-grade-campos">${[0, 1, 2].map(i => prdSel("prd", i)).join("")}</div>`)}
-    ${sec(4, "PGD", `<div class="tur-grade-campos">${[0, 1, 2].map(i => prdSel("pgd", i)).join("")}</div>`)}
+    ${sec(3, "PRD", `<p class="rad-nota">O PRD é o dia todo, sem aulas (manhã, tarde e noite). A 2ª opção só é usada se a 1ª não for possível. PRD e PGD nunca no mesmo dia.</p><div class="tur-grade-campos">${[0, 1].map(i => prdSel("prd", i)).join("")}</div>`)}
+    ${sec(4, "PGD", `<p class="rad-nota">Só para quem tem PGD: o SAGA tenta deixar o dia todo livre; se não for possível, deixa no mínimo 2 turnos livres nesse dia.</p><div class="tur-grade-campos">${prdSel("pgd", 0, "Dia do PGD")}</div>`)}
     ${sec(5, "Disponibilidade na semana", `<p class="rad-nota">Para cada dia e turno: Prefiro, Indiferente, Evitar ou Não posso. "Não posso" pede o motivo.</p>
       <div class="table-responsive" tabindex="0" aria-label="Disponibilidade por dia e turno"><table class="dem-disp"><thead><tr><th scope="col">Dia</th>${DEM_TURNOS.map(t => `<th scope="col">${t[1]}</th>`).join("")}</tr></thead>
       <tbody>${DEM_DIAS.map(([dc, dn]) => `<tr><th scope="row">${dn}</th>${DEM_TURNOS.map(([tc, tn]) => {
@@ -124,7 +126,7 @@ function dem_lerForm(dlg) {
     const d = {
         regime: v("dem_regime"), vinculo: v("dem_vinculo"), fimContrato: v("dem_fimContrato"), funcao: v("dem_funcao"),
         maxDia: v("dem_maxDia"), maxSeguidas: v("dem_maxSeguidas"), geminadas: v("dem_geminadas"), distribuicao: v("dem_distribuicao"), janela: v("dem_janela"), maxDias: v("dem_maxDias"),
-        prd: [0, 1, 2].map(i => v(`dem_prd${i}`)), pgd: [0, 1, 2].map(i => v(`dem_pgd${i}`)),
+        prd: [0, 1].map(i => v(`dem_prd${i}`)), pgd: [v("dem_pgd0")],
         agrup3: v("dem_agrup3"), agrup5: v("dem_agrup5"), pontas: [],
         disp: {}, posicao: {}, imped: {},
         pessoal: v("dem_pessoal"), labs: v("dem_labs"), bloco: v("dem_bloco"), campo: v("dem_campo"),
@@ -142,9 +144,9 @@ function dem_validar(d, peloDape) {
     const turno = x => x ? x.split("-")[1] : "", dia = x => x ? x.split("-")[0] : "";
     if (!d.ciencia && !peloDape) erros.push("Marque a declaração da seção 13.");
     if (d.vinculo === "Substituto" && d.fimContrato && !/^\d{2}\/\d{2}\/\d{4}$/.test(d.fimContrato)) erros.push("Fim do contrato: use dd/mm/aaaa.");
-    [0, 1, 2].forEach(i => { if (d.prd[i] && d.prd[i] === d.pgd[i]) erros.push(`${i + 1}ª opção: PRD e PGD no mesmo turno (${dem_rotuloPrd(d.prd[i])}).`); });
-    if (new Set(d.prd.filter(Boolean)).size < d.prd.filter(Boolean).length) erros.push("PRD: opções repetidas.");
-    if (new Set(d.pgd.filter(Boolean)).size < d.pgd.filter(Boolean).length) erros.push("PGD: opções repetidas.");
+    const g = dem_prdDias(d.pgd)[0];
+    d.prd.forEach((x, i) => { if (x && x === g) erros.push(`PRD ${i + 1}ª opção e PGD no mesmo dia (${dem_rotuloPrd(x)}).`); });
+    if (d.prd[0] && d.prd[0] === d.prd[1]) erros.push("PRD: a 2ª opção é igual à 1ª (deixe em branco se não houver outra).");
     Object.entries(d.disp).forEach(([k, x]) => { if (x.v === "Não posso" && !x.motivo) erros.push(`Disponibilidade ${k.replace("-", " ")}: informe o motivo do "Não posso".`); });
     void turno; void dia;
     return erros;
@@ -218,7 +220,7 @@ function dem_contagens(demandas) {
     const disp = {}, prd = {}, pgd = {};
     demandas.forEach(x => {
         Object.entries(x.dados.disp || {}).forEach(([k, v]) => { (disp[k] = disp[k] || { Prefiro: 0, Indiferente: 0, Evitar: 0, "Não posso": 0 })[v.v]++; });
-        const p1 = (x.dados.prd || [])[0], g1 = (x.dados.pgd || [])[0];
+        const p1 = dem_prdDias(x.dados.prd)[0], g1 = dem_prdDias(x.dados.pgd)[0];
         if (p1) prd[p1] = (prd[p1] || 0) + 1;
         if (g1) pgd[g1] = (pgd[g1] || 0) + 1;
     });
@@ -252,13 +254,13 @@ function dem_renderPainel(box) {
         <tbody>${DEM_DIAS.map(([dc, dn]) => `<tr><th scope="row">${dn}</th>${DEM_TURNOS.map(([tc]) => { const x = c.disp[`${dc}-${tc}`] || { "Não posso": 0, Evitar: 0, Prefiro: 0 }; const n = x["Não posso"] + x.Evitar;
           return `<td style="--int:${(n / max).toFixed(2)}">${x["Não posso"]} não posso · ${x.Evitar} evitar<br><small>${x.Prefiro} prefiro</small></td>`; }).join("")}</tr>`).join("")}</tbody></table></div>
       <h3 class="etp-sub">PRD e PGD (1ª opção)</h3>
-      ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia/turno com 3 ou mais pedidos na 1ª opção.</p>`}
+      ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia com 3 ou mais pedidos na 1ª opção.</p>`}
       <h3 class="etp-sub">Respostas</h3>
-      <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª–3ª)</th><th>PGD (1ª–3ª)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
+      <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª e 2ª opção, dia inteiro)</th><th>PGD (dia inteiro)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
         <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
           <td>${dem_esc(x.atualizadoEm || x.enviadoEm)}</td>
-          <td>${(x.dados.prd || []).filter(Boolean).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
-          <td>${(x.dados.pgd || []).filter(Boolean).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
+          <td>${dem_prdDias(x.dados.prd).map((p, i) => `${i + 1}ª ${dem_esc(dem_rotuloPrd(p))}`).join("<br>") || "—"}</td>
+          <td>${dem_prdDias(x.dados.pgd).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>
           <td>${Object.entries(x.dados.disp || {}).filter(([, v]) => v.v === "Não posso").map(([k, v]) => `${dem_esc(k.replace("-", " "))}: ${dem_esc(v.motivo)}`).join("<br>") || "—"}</td>
           <td>${dem_esc(x.dados.obs || "")}${x.dados._origem ? `<br><span class="dg-selo dg-info">${dem_esc(x.dados._origem)}</span>` : ""}</td>
           <td><button type="button" class="btn-secundario" data-dem-editar="${dem_esc(x.siape)}" aria-label="Editar a demanda de ${dem_esc(x.nome)}">Editar</button></td></tr>`).join("")}</tbody></table></div>
@@ -338,12 +340,12 @@ async function dem_lembrar(faltam) {
 function dem_csv() {
     const { demandas } = DEM.painel;
     const cols = ["Professor", "Enviado", "Regime", "Vínculo", "Fim do contrato", "Função", "Máx. aulas/dia", "Máx. seguidas", "Geminadas", "Distribuição", "Janela", "Máx. dias", "3 aulas", "5 aulas", "Não posso 1ª/última aula",
-        "PRD 1", "PRD 2", "PRD 3", "PGD 1", "PGD 2", "PGD 3",
+        "PRD 1ª opção (dia)", "PRD 2ª opção (dia)", "PGD (dia)",
         ...DEM_DIAS.flatMap(([dc, dn]) => DEM_TURNOS.map(([tc, tn]) => `${dn} ${tn}`)),
         ...DEM_POSICOES.map(p => p[1]), ...DEM_IMPED.map(i => i[1]), "Laboratórios", "Práticas em bloco", "Campo/DIEPE", "Sábados", "REC/EX 13:00 e 17:30", "Obs. sábados", "Afastamentos", "Parcerias", "Observações", "Motivo pessoal"];
     const linhas = demandas.map(x => { const d = x.dados;
         return [x.nome, x.atualizadoEm || x.enviadoEm, d.regime, d.vinculo, d.fimContrato, d.funcao, d.maxDia, d.maxSeguidas, d.geminadas, d.distribuicao, d.janela, d.maxDias, d.agrup3, d.agrup5, (d.pontas || []).map(dem_rotuloPonta).join("; "),
-            ...[0, 1, 2].map(i => dem_rotuloPrd((d.prd || [])[i]).replace("—", "")), ...[0, 1, 2].map(i => dem_rotuloPrd((d.pgd || [])[i]).replace("—", "")),
+            ...[0, 1].map(i => dem_rotuloPrd(dem_prdDias(d.prd)[i]).replace("—", "")), dem_rotuloPrd(dem_prdDias(d.pgd)[0]).replace("—", ""),
             ...DEM_DIAS.flatMap(([dc]) => DEM_TURNOS.map(([tc]) => { const v = (d.disp || {})[`${dc}-${tc}`]; return v ? v.v + (v.motivo ? `: ${v.motivo}` : "") : ""; })),
             ...DEM_POSICOES.map(([k]) => (d.posicao || {})[k] || ""), ...DEM_IMPED.map(([k]) => (d.imped || {})[k] ? (d.imped[k].texto || "Sim") : ""),
             d.labs, d.bloco, d.campo, d.sabados, d.recex, d.sabObs, d.afast, d.parceria, d.obs, d.pessoal]; });
@@ -370,7 +372,7 @@ function exportarDemandasPDF() {
         head: [["Professor", "Regime / vínculo", "PRD", "PGD", "Carga e distribuição", "Não posso (dia e turno)", "Impedimentos e espaços", "Observações"]],
         body: demandas.map(x => { const d = x.dados;
             return [x.nome + (d.pessoal ? "\n(há motivo pessoal: ver no SAGA)" : ""), [d.regime, d.vinculo, d.funcao].filter(Boolean).join("\n"),
-                (d.prd || []).filter(Boolean).map(dem_rotuloPrd).join("\n"), (d.pgd || []).filter(Boolean).map(dem_rotuloPrd).join("\n"),
+                dem_prdDias(d.prd).map((p, i) => `${i + 1}ª ${dem_rotuloPrd(p)}`).join("\n"), dem_prdDias(d.pgd).map(dem_rotuloPrd).join("\n"),
                 [d.maxDia && `máx. ${d.maxDia}/dia`, d.maxSeguidas && `máx. ${d.maxSeguidas} seguidas`, d.geminadas && `geminadas: ${d.geminadas}`, d.distribuicao, d.janela && `janela: ${d.janela}`, d.agrup3 && `3 aulas: ${d.agrup3}`, d.agrup5 && `5 aulas: ${d.agrup5}`].filter(Boolean).join("\n"),
                 [...Object.entries(d.disp || {}).filter(([, v]) => v.v === "Não posso").map(([k, v]) => `${k.replace("-", " ")}: ${v.motivo}`), ...(d.pontas || []).map(dem_rotuloPonta)].join("\n"),
                 [...DEM_IMPED.filter(([k]) => (d.imped || {})[k]).map(([k, t]) => `${t}: ${d.imped[k].texto || "sim"}`), d.labs && `Labs: ${d.labs}`, d.sabados && `Sábados: ${d.sabados}`].filter(Boolean).join("\n"),

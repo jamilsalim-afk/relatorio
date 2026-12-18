@@ -101,7 +101,7 @@ async function gt_montarEntrada() {
 
     // sugestões dos professores (do período) e acordos
     const sugestoes = (sug || []).slice(1).filter(l => !l[0] || String(l[0]).trim() === GT.periodo)
-        .map(l => ({ prof: String(l[1] || "").trim(), dia: gt_dia(l[2]), h: String(l[3] || "").trim(), turma: String(l[4] || "").trim() })).filter(s => s.prof && s.dia && s.h);
+        .map(l => ({ prof: String(l[1] || "").trim(), dia: gt_dia(l[2]), h: String(l[3] || "").trim(), turma: String(l[4] || "").trim(), disc: String(l[5] || "").trim() })).filter(s => s.prof && s.dia && s.h);
     const acordosLista = (aco || []).slice(1).filter(l => gt_n(l[7] || "SIM") !== "NAO")
         .map(l => ({ tipo: l[1], a: String(l[2] || "").trim(), b: String(l[3] || "").trim(), turmas: String(l[4] || "").split(/[;]/).map(s => s.trim()).filter(Boolean) }));
     return { E: { slots, turmas, linhas, profs, ambientes, regras, sugestoes, acordosLista }, avisos };
@@ -175,6 +175,9 @@ async function gt_gerar() {
         const t0 = Date.now();
         GT.R = await GERM.gerarAsync(E, { tentativas: GT.tentativas, fixas, aoProgredir: (i, n, m) => { st.textContent = `Tentativa ${i} de ${n}… melhor até agora: ${m.naoCoube.reduce((s, b) => s + b.k, 0)} aula(s) sem lugar.`; } });
         (GT.R.juncoesDesfeitas || []).forEach(j => avisos.push(`Junção ${j}: as turmas não têm turno em comum; as aulas foram montadas separadas.`));
+        // v27.7 (nº 272): aula fixa (aba SUGESTOES com disciplina) que não pôde ficar no horário pedido
+        const nd = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
+        (GT.R.fixasFora || []).forEach(x => avisos.push(`Aula fixa fora do pedido: ${x.b.prof}, ${x.b.discs[0]} (${x.b.turmas.join(" + ")}), ${nd[x.b.fixDia] || x.b.fixDia} às ${String(Math.floor(x.b.fixIni / 60)).padStart(2, "0")}:${String(x.b.fixIni % 60).padStart(2, "0")} — ${x.motivo}. O gerador procurou outro lugar.`));
         GT.R.avisos = avisos; GT.R.versaoBase = versao; GT.R.segundos = ((Date.now() - t0) / 1000).toFixed(1);
         const turmas = Object.keys(E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
         if (!turmas.includes(GT.item)) GT.item = turmas[0] || "";
@@ -262,19 +265,27 @@ function gt_render() {
         return `<button type="button" class="gt-aula${b.anp ? " gt-anp" : ""}" data-bloco="${b.id}" aria-label="${gt_esc(disc)}, ${gt_esc(quem)}${extra ? ", " + gt_esc(extra) : ""}. Mover">${gt_esc(disc)}<small>${gt_esc(quem)}${extra ? ` · ${gt_esc(extra)}` : ""}</small></button>`;
     };
     const bloqueado = (dia, h) => GT.visao === "turma" && R.E.turmas[GT.item]?.bloqueados.has(`${dia}|${h}`);
+    // v27.6: PRD/PGD que cederam e dias com 1 aula só (lidos do horário como está agora)
+    const sitPrd = GERM.situacaoPrd(R.E, R.S, R.todos || R.blocos), cedidos = sitPrd.cedidos;
+    const diasUm = GERM.diasUmaAula(R.E, R.S, R.todos || R.blocos);
+    const nomeDia = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" }, nomeTurno = { M: "manhã", T: "tarde", N: "noite" };
     alvo.innerHTML = `
       ${R.avisos.length ? `<ul class="ger-pend">${R.avisos.map(a => `<li><span class="dg-selo dg-aviso">Conferir</span> ${gt_esc(a)}</li>`).join("")}</ul>` : ""}
       <div class="gt-cards" role="list">
         <div class="gt-card" role="listitem"><strong>${res.colocadas}</strong> de ${res.aulas} aulas colocadas</div>
         <div class="gt-card ${res.naoCoube ? "gt-alerta" : ""}" role="listitem"><strong>${res.naoCoube}</strong> aula(s) sem lugar</div>
         <div class="gt-card" role="listitem"><strong>${res.prdTot ? Math.round(100 * res.prdOk / res.prdTot) : 100}%</strong> dos PRD/PGD pedidos atendidos</div>
-        <div class="gt-card" role="listitem"><strong>${res.sugOk}</strong> de ${res.sugTot} sugestões dos professores mantidas</div>
-        <div class="gt-card" role="listitem"><strong>${R.divididos.length}</strong> bloco(s) divididos para caber</div>
+        <div class="gt-card" role="listitem"><strong>${res.sugOk}</strong> de ${res.sugTot} aulas fixas no horário pedido</div>
+        <div class="gt-card ${cedidos.length ? "gt-alerta" : ""}" role="listitem"><strong>${cedidos.length}</strong> PRD/PGD que cederam</div>
+        <div class="gt-card ${diasUm.length ? "gt-alerta" : ""}" role="listitem"><strong>${diasUm.length}</strong> dia(s) de professor com 1 aula só</div>
       </div>
       ${R.naoCoube.length ? `<h3 class="etp-sub">Não coube (${R.naoCoube.length})</h3>
         <ul class="gt-nao">${R.naoCoube.map(x => `<li><strong>${gt_esc(x.b.discs[0])}</strong> — ${gt_esc(x.b.turmas.join(" + "))} — ${gt_esc(x.b.prof)} (${x.b.k} aula${x.b.k > 1 ? "s" : ""}${x.b.anp ? ", ANP" : ""})<br>
           <span class="rad-nota">Motivo mais comum: ${gt_esc(x.motivo || "—")}</span> <button type="button" class="btn-secundario" data-encaixar="${x.b.id}">Procurar lugar</button></li>`).join("")}</ul>` : ""}
-      ${R.divididos.length ? `<details class="dg-opcionais"><summary>Blocos divididos para caber (${R.divididos.length})</summary><ul>${R.divididos.map(b => `<li>${gt_esc(b.discs[0])} — ${gt_esc(b.turmas.join(" + "))}: ${b.k} aulas juntas não couberam e foram separadas.</li>`).join("")}</ul></details>` : ""}
+      ${cedidos.length ? `<details class="dg-opcionais"><summary>PRD/PGD que cederam (${cedidos.length}): não houve outro jeito</summary><ul>${cedidos.map(c => `<li>${gt_esc(c.prof)}: ${c.tipo} de ${nomeDia[c.dia]} com aula — ${c.blocos.map(b => `${gt_esc(b.discs[0])} (${gt_esc(b.turmas.join(" + "))}, ${nomeTurno[R.S.colocado[b.id].turno]}, ${b.k} aula${b.k > 1 ? "s" : ""})`).join("; ")}</li>`).join("")}</ul></details>` : ""}
+      ${sitPrd.pgdBronze.length ? `<details class="dg-opcionais"><summary>PGD em 2 turnos livres (${sitPrd.pgdBronze.length}): o dia todo não foi possível</summary><ul>${sitPrd.pgdBronze.map(x => `<li>${gt_esc(x.prof)}: ${nomeDia[x.dia]}, aula só ${x.turno === "M" ? "de manhã" : x.turno === "T" ? "à tarde" : "à noite"}</li>`).join("")}</ul></details>` : ""}
+      ${sitPrd.segunda.length ? `<details class="dg-opcionais"><summary>PRD na 2ª opção (${sitPrd.segunda.length})</summary><ul>${sitPrd.segunda.map(x => `<li>${gt_esc(x.prof)}: PRD na ${nomeDia[x.dia]}</li>`).join("")}</ul></details>` : ""}
+      ${diasUm.length ? `<details class="dg-opcionais"><summary>Professor com 1 aula só no dia (${diasUm.length}): não houve outro jeito</summary><ul>${diasUm.map(d => `<li>${gt_esc(d.prof)}: ${nomeDia[d.dia]}</li>`).join("")}</ul></details>` : ""}
       <h3 class="etp-sub">Horário gerado</h3>
       <div class="dg-topo">
         <label class="campo" for="gtVisao"><span class="campo-rotulo">Ver por</span><select id="gtVisao">${[["turma", "Turma"], ["professor", "Professor"], ["ambiente", "Ambiente"], ["modalidade", "Todas as turmas (modalidade)"]].map(([v, t]) => `<option value="${v}"${v === GT.visao ? " selected" : ""}>${t}</option>`).join("")}</select></label>

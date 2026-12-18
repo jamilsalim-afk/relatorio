@@ -179,7 +179,9 @@ function ger_analisar(base) {
             if (!aulasTurno) return;
             const k = `${dia}-${t}`;
             if (dd && (dd.disp || {})[k]?.v === "Não posso") return;
-            if (dd && [(dd.prd || [])[0], (dd.pgd || [])[0]].includes(k)) return;
+            if (dd && String((dd.prd || [])[0] || "").split("-")[0] === dia) return;   // PRD = o dia todo, noite incluída (nº 271/273)
+            // PGD (nº 274): no mínimo 2 turnos livres; aqui conta só o maior turno do dia
+            if (dd && String((dd.pgd || [])[0] || "").split("-")[0] === dia) { if (t !== "M") return; const mx = Math.max(...["M", "T", "N"].map(tt => Math.max(0, ...[...c.mods].filter(Boolean).map(m => ger_horarios(m)[tt].length)))); disp += mx; diasCom.add(dia); return; }
             disp += aulasTurno; diasCom.add(dia);
         }));
         // no máximo 2 turnos por dia e o teto de aulas por dia

@@ -11,7 +11,8 @@
    • Semana sem nenhuma aula (férias, recesso, antes do início):
        "NÃO HÁ DADOS A SEREM EXIBIDOS, SEMANA NÃO LETIVA"
      As semanas anteriores continuam na lista para consulta.
-   • Botão "Semana atual" em cada aba.
+   • (v27.6, item AI) sem botão "Semana atual": a semana atual fica
+     marcada como "(atual)" na lista.
    ===================================================== */
 
 const SEM_ABAS = {
@@ -121,7 +122,7 @@ function sem_mostrarSeNaoLetiva(aba, semana, mods, forcar, prox) {
     return true;
 }
 
-// botão "Semana atual" ao lado da lista de semanas de cada aba
+// (v27.6, item AI) botão "Semana atual" retirado; função mantida sem uso
 function sem_criarBotoes() {
     Object.entries(SEM_ABAS).forEach(([aba, cfg]) => {
         const sel = document.getElementById(cfg.sel);
@@ -291,7 +292,6 @@ function sem_listaLaboratorios(manter) {
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-        sem_criarBotoes();
         // os outros módulos também envolvem abrirAba: este fica por fora
         setTimeout(envolverAbrirAba, 0);
     });

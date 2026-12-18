@@ -64,6 +64,8 @@ function saga_marcar(nome) {
     window.fetch = async function (recurso, init) {
         const url = typeof recurso === "string" ? recurso : recurso?.url;
         if (!url || !ehPlanilha(url) || (init && init.method && init.method !== "GET")) return fetchOriginal(recurso, init);
+        // v27.7 (item J): a conferência de alterações (30 s / 1 min) vai sempre à rede, sem a cópia de 5 min
+        if (init && init.__monitor) return fetchOriginal(recurso, { cache: "no-store" });
 
         const agora = Date.now();
         let item = SAGA_CARGA.mem.get(url);

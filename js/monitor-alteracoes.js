@@ -27,6 +27,8 @@
     const INTERVALO_RAPIDO = 30 * 1000;
     const INTERVALO_LENTO = 60 * 1000;
     const PAUSA_APOS_RECUSA = 10 * 60 * 1000;
+    // v27.7: planilhas de apoio (calendário, designação, matriz…) mudam pouco: a cada 10 min
+    const INTERVALO_APOIO = 10 * 60 * 1000;
     const INTERVALO_MS = INTERVALO_RAPIDO;
     const ultimaPorUrl = {};
     let lentoAte = 0;
@@ -149,8 +151,13 @@
         const lento = agora < lentoAte;
         return Object.keys(base).filter(url => {
             if (todas) return true;
-            const iv = (!lento && base[url].chave === chaveAberta()) ? INTERVALO_RAPIDO : INTERVALO_LENTO;
-            return agora - (ultimaPorUrl[url] || 0) >= iv;
+            const ch = base[url].chave;
+            const mods = typeof mod_chaves === "function" ? mod_chaves() : ["INTEGRADO", "SUPERIOR"];
+            const iv = (!lento && ch === chaveAberta()) ? INTERVALO_RAPIDO
+                : (mods.includes(ch) || ch === "PROFESSORES") ? INTERVALO_LENTO : INTERVALO_APOIO;
+            // folga de 6 s: o download da rodada anterior termina alguns segundos depois do
+            // início da rodada; sem a folga, "30 s" virava 1 min (v27.7, item J)
+            return agora - (ultimaPorUrl[url] || 0) >= iv - 6000;
         });
     }
 

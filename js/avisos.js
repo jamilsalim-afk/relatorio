@@ -14,6 +14,20 @@
      é anunciado ao leitor de tela.
    ===================================================== */
 
+// v27.7 (item AH): janela própria (centralizada, rolagem só dentro, Esc fecha, foco volta ao botão)
+function saga_abrirJanela(dlg) {
+    const volta = document.activeElement;
+    if (!dlg.dataset.janela) {
+        dlg.dataset.janela = "1";
+        dlg.querySelectorAll("[data-fechar]").forEach(b => b.addEventListener("click", () => dlg.close()));
+        dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+    }
+    dlg.addEventListener("close", () => { if (volta && document.contains(volta)) volta.focus(); }, { once: true });
+    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+}
+window.saga_abrirJanela = saga_abrirJanela;
+
+
 const AV = { lista: [], cientes: new Set(), locais: [], abertoEm: 0, painel: null };
 const AV_VISTOS = "saga-avisos-vistos";
 const av_esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -190,8 +204,8 @@ async function gerarTelaAvisos() {
           <td>${av_esc([a.inicio, a.fim].filter(Boolean).join(" a ") || "sem prazo")}</td><td>${av_esc(a.prioridade)}</td><td>${a.ciente}</td>
           <td>${a.ativo ? "Ativo" : "Encerrado"}</td><td><button type="button" class="btn-secundario" data-avd="${av_esc(a.id)}">Editar</button></td></tr>`).join("")}
         </tbody></table></div>` : `<p class="relatorio-placeholder">Nenhum aviso cadastrado.</p>`}
-      <dialog id="avdDialogo" class="a11y-dialogo" aria-labelledby="avdTitulo"><form method="dialog" id="avdForm" class="avd-form">
-        <h2 id="avdTitulo">Aviso</h2>
+      <dialog id="avdDialogo" class="saga-janela" aria-labelledby="avdTitulo"><form method="dialog" id="avdForm" class="avd-form">
+        <div class="janela-topo"><h2 id="avdTitulo">Aviso</h2><button type="button" class="janela-fechar" data-fechar aria-label="Fechar"><span aria-hidden="true">×</span></button></div><div class="janela-corpo">
         <label class="campo">Título<input id="avdTit" maxlength="120" required></label>
         <label class="campo">Texto<textarea id="avdTex" maxlength="1500" rows="4"></textarea></label>
         <label class="campo">Público<select id="avdPub"></select></label>
@@ -200,7 +214,7 @@ async function gerarTelaAvisos() {
           <label class="campo">Situação<select id="avdAtv"><option value="1">Ativo</option><option value="0">Encerrado</option></select></label></div>
         <label class="campo">Link (opcional, https://)<input id="avdLink" type="url" placeholder="https://"></label>
         <p class="ch-aviso" id="avdErro" role="alert" hidden></p>
-        <div class="avd-botoes"><button type="button" class="btn-secundario" id="avdCancelar">Cancelar</button><button type="submit" class="btn-pdf" id="avdSalvar">Salvar aviso</button></div>
+        </div><div class="avd-botoes janela-rodape"><button type="button" class="btn-secundario" id="avdCancelar">Cancelar</button><button type="submit" class="btn-pdf" id="avdSalvar">Salvar aviso</button></div>
       </form></dialog>`;
     const opcoes = [["TODOS", "Todos"], ["ESTUDANTES", "Estudantes"], ["PROFESSORES", "Professores"],
         ...(typeof MODALIDADES !== "undefined" ? MODALIDADES.map(m => [`MOD:${m.chave}`, `Modalidade: ${m.rotulo}`]) : []),
@@ -216,7 +230,7 @@ async function gerarTelaAvisos() {
         document.getElementById("avdPub").value = a?.publico || "TODOS"; document.getElementById("avdIni").value = iso(a?.inicio);
         document.getElementById("avdFim").value = iso(a?.fim); document.getElementById("avdPri").value = a?.prioridade || "Normal";
         document.getElementById("avdAtv").value = a && !a.ativo ? "0" : "1"; document.getElementById("avdLink").value = a?.link || "";
-        document.getElementById("avdErro").hidden = true; dlg.showModal(); document.getElementById("avdTit").focus();
+        document.getElementById("avdErro").hidden = true; saga_abrirJanela(dlg); document.getElementById("avdTit").focus();
     };
     document.getElementById("avdNovo").onclick = () => abrir(null);
     box.querySelectorAll("[data-avd]").forEach(b => b.onclick = () => abrir(AVD.lista.find(a => a.id === b.dataset.avd)));
