@@ -142,6 +142,9 @@
         if (!dem._dias) { const p = diasDe(dem.prd), g = diasDe(dem.pgd); dem._dias = { p1: p[0] || "", p2: p[1] || "", g: g.find(x => x !== p[0]) || "" }; }
         return dem._dias;
     }
+    // nº 284: quem vem primeiro no PRD são os EFETIVOS (1ª e 2ª opção sempre respeitadas);
+    // os SUBSTITUTOS têm o PRD "em segundo plano": o SAGA pode mudar o dia deles (3º dia)
+    const ehSubstituto = (dem, nome) => /SUBSTITUT|TEMPORARI/.test(norm(dem && dem.vinculo)) || /^SUBSTITUT/.test(norm(nome));
     function prdOuro(dem) {
         if (!dem) return new Set();
         if (!dem._ouro) { const d = prdDias(dem); dem._ouro = new Set([d.p1].filter(Boolean)); }   // ouro: só o PRD
@@ -150,7 +153,7 @@
     // situação do PRD/PGD no horário: o que cedeu (com as aulas), quem ficou com o PRD na 2ª opção
     // e quem ficou com o PGD em 2 turnos (bronze)
     function situacaoPrd(E, S, blocos) {
-        const cedidos = [], segunda = [], pgdBronze = [];
+        const cedidos = [], segunda = [], pgdBronze = [], terceiro = [];
         const aulasNo = (pr, dia) => blocos.filter(b => b.prof === pr && S.colocado[b.id]?.dia === dia);
         Object.entries(E.profs || {}).forEach(([pr, dem]) => {
             if (!dem) return;
@@ -162,10 +165,15 @@
             }
             if (d.p1 && oc(d.p1)) {
                 if (d.p2 && d.p2 !== d.g && !oc(d.p2)) segunda.push({ prof: pr, dia: d.p2 });
-                else cedidos.push({ prof: pr, tipo: "PRD", dia: d.p1, blocos: aulasNo(pr, d.p1) });
+                else {
+                    // nº 283: 3º dia de PRD, escolhido pelo SAGA (dia livre que não é o do PGD)
+                    const livre = DIAS.find(x => x !== d.g && x !== d.p1 && x !== d.p2 && !oc(x));
+                    if (livre) terceiro.push({ prof: pr, dia: livre });
+                    else cedidos.push({ prof: pr, tipo: "PRD", dia: d.p1, blocos: aulasNo(pr, d.p1) });
+                }
             }
         });
-        return { cedidos, segunda, pgdBronze };
+        return { cedidos, segunda, pgdBronze, terceiro };
     }
 
     /* ---------- regras de ouro ---------- */
@@ -197,7 +205,19 @@
             if (p.primeiro && pt.includes(`${dia}-${p.turno}-INI`)) return "professor não pode a 1ª aula";
             if (p.ultimo && pt.includes(`${dia}-${p.turno}-FIM`)) return "professor não pode a última aula";
             // PRD/PGD da 1ª escolha: regra de ouro (só cede no passo final, com aviso)
-            if (!E._relax && prdOuro(dem).has(dia)) return "dia de PRD do professor";
+            const pdx = prdDias(dem), subst = ehSubstituto(dem, pr);
+            if (pdx.p1 && !E._fixando) {
+                // nº 285: PRD com prioridade máxima (marcado pelo DAPE): a 1ª opção nunca cede
+                if (dem.prdPrioridade === "MAXIMA" && dia === pdx.p1) return "dia de PRD do professor (prioridade máxima)";
+                if (!subst) {
+                    // efetivo: 1ª opção livre; no último recurso, a 1ª só cede se a 2ª ficar inteira livre
+                    if (dia === pdx.p1 && (!E._relax || !pdx.p2 || oc0(S, pr, pdx.p2))) return "dia de PRD do professor";
+                    if (dia === pdx.p2 && oc0(S, pr, pdx.p1)) return "dia de PRD do professor (2ª opção)";
+                } else if (!E._relax && dia === pdx.p1) return "dia de PRD do professor";
+            }
+            // nº 282/283 (ouro): o professor com PRD sempre fica com um dia inteiro livre
+            // (1ª opção, 2ª opção ou um 3º dia escolhido pelo SAGA), fora o dia do PGD
+            if (!E._fixando && prdDias(dem).p1 && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
             // PGD, regra de bronze: no dia do PGD, aula em 1 turno só (sobram 2 turnos livres)
             if (!E._relax && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
         }
@@ -234,13 +254,18 @@
     }
 
     const oc0 = (S, pr, dia) => ((S.prof[pr] || {})[dia] || []).length;
+    // depois de usar o dia "dia", sobra algum dia inteiro livre para o PRD (fora o PGD)?
+    function diaLivreSobra(E, S, pr, dia) {
+        const g = prdDias(E.profs[pr]).g;
+        return DIAS.some(x => x !== dia && x !== g && !oc0(S, pr, x));
+    }
     /* ---------- pontos (quanto menor, melhor) ---------- */
     function pontos(E, S, b, p) {
         const dem = E.profs[b.prof] || null, dia = p.dia, chave = `${dia}-${p.turno}`;
         let s = 0;
         const n = b.k;
         if (dem) {
-            if (prdOuro(dem).has(dia)) s += 400 * n;   // só acontece quando a regra de ouro cedeu
+            if (prdOuro(dem).has(dia)) s += (ehSubstituto(dem, b.prof) ? 40 : 400) * n;   // substituto: PRD em segundo plano
             const pd = prdDias(dem);
             // PGD, regra de prata: o dia todo livre (preferência forte); o 1º turno usado custa caro
             if (pd.g === dia) s += (oc0(S, b.prof, dia) ? 20 : 250) + 20 * n;
@@ -495,8 +520,8 @@
         blocos.forEach(b => { const p = S.colocado[b.id]; if (p) { retirar(E, S, b); total += pontos(E, S, b, p); colocar(E, S, b, p); } });
         S.diasUm = diasUmaAula(E, S, blocos);
         const sp = situacaoPrd(E, S, blocos);
-        S.cedidos = sp.cedidos; S.prd2 = sp.segunda; S.pgdBronze = sp.pgdBronze;
-        total += 150 * S.diasUm.length + 500 * S.cedidos.length + 60 * S.prd2.length + 80 * S.pgdBronze.length;
+        S.cedidos = sp.cedidos; S.prd2 = sp.segunda; S.pgdBronze = sp.pgdBronze; S.prd3 = sp.terceiro;
+        total += 150 * S.diasUm.length + 500 * S.cedidos.length + 60 * S.prd2.length + 80 * S.pgdBronze.length + 200 * S.prd3.length;
         return { S, naoCoube, total, blocos: blocos.filter(b => !b.descartado) };
     }
 
@@ -561,7 +586,7 @@
     function resultado(E, blocos, m) {
         const ids = new Set(m.S.divididos);
         return {
-            fixasFora: m.S.fixasFora || [], cedidos: m.S.cedidos || [], prd2: m.S.prd2 || [], diasUm: m.S.diasUm || [],
+            fixasFora: m.S.fixasFora || [], cedidos: m.S.cedidos || [], prd2: m.S.prd2 || [], prd3: m.S.prd3 || [], diasUm: m.S.diasUm || [],
             juncoesDesfeitas: E.juncoesDesfeitas || [],
             E, blocos: m.blocos.filter(b => !ids.has(b.id)), todos: m.blocos, divididos: m.S.divididos.map(i => m.blocos[i]), S: m.S, tentativa: m.tentativa,
             naoCoube: m.naoCoube.map(b => ({ b, motivo: porQue(E, m.S, b) })),
@@ -577,7 +602,7 @@
         Object.entries(E.profs).forEach(([pr, d]) => {
             if (!d) return;
             const pd = prdDias(d), livre = dia => !((S.prof[pr] || {})[dia] || []).length;
-            if (pd.p1) { prdTot++; if (livre(pd.p1) || (pd.p2 && livre(pd.p2))) prdOk++; }
+            if (pd.p1) { prdTot++; if (livre(pd.p1) || (pd.p2 && livre(pd.p2)) || DIAS.some(x => x !== pd.g && livre(x))) prdOk++; }   // 1ª, 2ª ou 3º dia
             if (pd.g) { prdTot++; if (new Set(((S.prof[pr] || {})[pd.g] || []).map(x => x.turno)).size <= 1) prdOk++; }   // PGD: prata ou bronze
         });
         let sugTot = 0, sugOk = 0;

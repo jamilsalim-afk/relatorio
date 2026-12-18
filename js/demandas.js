@@ -172,6 +172,9 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
       <div class="a11y-corpo">
         ${alvo ? `<p class="rad-nota">Edição feita pelo DAPE (fica registrada com o seu nome). O professor não recebe e-mail.${d._origem ? ` Origem: ${dem_esc(d._origem)}.` : ""}</p>`
           : `<p class="rad-nota">${per?.aberto ? `Aberto até ${dem_esc(per.fecha)}. Você pode alterar até lá.` : "Período encerrado: só leitura."} Quanto mais você preencher, melhor o DAPE consegue montar o horário.</p>`}
+        ${alvo ? `<fieldset class="dem-sec"><legend>Só o DAPE vê: prioridade do PRD</legend>
+          <label class="campo-check"><input type="checkbox" id="dem_prdMax"${d.prdPrioridade === "MAXIMA" ? " checked" : ""}${soLeitura ? " disabled" : ""}> PRD com prioridade máxima: a 1ª opção nunca cede</label>
+          <p class="rad-nota">Não escreva o motivo aqui (pode ser dado sensível). O professor não vê esta marca.</p></fieldset>` : ""}
         <form id="demForm" novalidate>${dem_formHTML(d, soLeitura)}</form>
         <div class="ch-aviso" id="demErro" role="alert" hidden></div>
         <div class="comp-acoes"><button type="button" class="btn-secundario" data-fechar>${soLeitura ? "Fechar" : "Cancelar"}</button>
@@ -186,13 +189,28 @@ function dem_abrirFormulario(periodo, botao, soLeitura, alvo) {
     if (enviar) enviar.onclick = async () => {
         const dados = dem_lerForm(dlg), erros = dem_validar(dados, !!alvo), er = dlg.querySelector("#demErro");
         if (alvo && d._origem) dados._origem = d._origem;
+        // nº 285: prioridade máxima do PRD (marcada só pelo DAPE; mantida quando o professor reenvia)
+        if (alvo) dados.prdPrioridade = dlg.querySelector("#dem_prdMax")?.checked ? "MAXIMA" : "";
+        else if (d.prdPrioridade) dados.prdPrioridade = d.prdPrioridade;
         if (erros.length) { er.hidden = false; er.innerHTML = `<strong>Confira:</strong><ul>${erros.map(e => `<li>${dem_esc(e)}</li>`).join("")}</ul>`; er.scrollIntoView({ block: "nearest" }); return; }
         enviar.disabled = true; enviar.textContent = "Enviando…";
         const r = alvo ? await dem_api("demandaDapeSalvar", { periodo, siape: alvo.siape, dados }) : await dem_api("demandaSalvar", { periodo, dados });
         enviar.disabled = false; enviar.textContent = minha ? "Salvar alterações" : "Enviar";
         if (!r || !r.ok) { er.hidden = false; er.textContent = r?.erro || "Não foi possível enviar."; return; }
         dlg.close();
-        if (alvo) { window.avisarLeitor?.(`Demanda de ${alvo.nome} salva.`); saga_avisoCarga?.(`Demanda de ${alvo.nome} salva.`, false); gerarTelaDemandas(); return; }
+        if (alvo) {
+            window.avisarLeitor?.(`Demanda de ${alvo.nome} salva.`); saga_avisoCarga?.(`Demanda de ${alvo.nome} salva.`, false);
+            // nº 286: atualiza só a linha do professor, sem recarregar o painel inteiro
+            const lista = DEM.painel?.demandas, box = document.getElementById("resumoCH");
+            const it = lista && lista.find(x => String(x.siape) === String(alvo.siape));
+            if (it && box) {
+                const agora = new Date(), z = n => String(n).padStart(2, "0");
+                it.dados = dados; it.atualizadoEm = `${z(agora.getDate())}/${z(agora.getMonth() + 1)}/${agora.getFullYear()} ${z(agora.getHours())}:${z(agora.getMinutes())}`;
+                const y = window.scrollY; dem_renderPainel(box); window.scrollTo(0, y);
+                box.querySelector(`[data-dem-editar="${alvo.siape}"]`)?.focus({ preventScroll: true });
+            } else gerarTelaDemandas();
+            return;
+        }
         window.avisarLeitor?.(r.novo ? "Formulário enviado. Você vai receber o recibo por e-mail." : "Alterações salvas.");
         saga_avisoCarga?.(r.novo ? "Formulário enviado. Recibo por e-mail." : "Alterações salvas.", false);
         dem_atualizarCartao();
@@ -257,7 +275,7 @@ function dem_renderPainel(box) {
       ${choques.length ? `<p class="ch-aviso">Choques: ${choques.map(([k, n]) => `${n} professores pediram ${dem_esc(dem_rotuloPrd(k.replace(" (PGD)", "")))}${k.endsWith("(PGD)") ? " para PGD" : " para PRD"}`).join("; ")}.</p>` : `<p class="rad-nota">Nenhum dia com 3 ou mais pedidos na 1ª opção.</p>`}
       <h3 class="etp-sub">Respostas</h3>
       <div class="table-responsive" tabindex="0" aria-label="Respostas dos professores"><table class="dg-tabela"><thead><tr><th>Professor</th><th>Enviado</th><th>PRD (1ª e 2ª opção, dia inteiro)</th><th>PGD (dia inteiro)</th><th>Não posso</th><th>Observações</th><th><span class="sr-only">Ações</span></th></tr></thead>
-        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
+        <tbody>${demandas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><strong>${dem_esc(x.nome)}</strong>${x.dados.prdPrioridade === "MAXIMA" ? ` <span class="dg-selo dg-info">PRD prioritário</span>` : ""}${x.dados.pessoal ? `<br><span class="dg-selo dg-aviso" title="${dem_esc(x.dados.pessoal)}">motivo pessoal</span>` : ""}</td>
           <td>${dem_esc(x.atualizadoEm || x.enviadoEm)}</td>
           <td>${dem_prdDias(x.dados.prd).map((p, i) => `${i + 1}ª ${dem_esc(dem_rotuloPrd(p))}`).join("<br>") || "—"}</td>
           <td>${dem_prdDias(x.dados.pgd).map(dem_rotuloPrd).map(dem_esc).join("<br>") || "—"}</td>

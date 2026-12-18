@@ -77,7 +77,7 @@ async function gt_montarEntrada() {
     const porNome = {};
     (dem && dem.ok ? dem.demandas : []).forEach(x => {
         const d = x.dados || {};
-        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia };
+        porNome[gt_n(x.nome)] = { prd: d.prd, pgd: d.pgd, disp: Object.fromEntries(Object.entries(d.disp || {}).map(([k, v]) => [k, { v: v.v }])), pontas: d.pontas, agrup3: d.agrup3, agrup5: d.agrup5, maxDia: d.maxDia, vinculo: d.vinculo || "", prdPrioridade: d.prdPrioridade || "" };
     });
     const profs = {};
     linhas.forEach(l => { profs[l.professor] = porNome[gt_n(l.professor)] || porNome[gt_n(typeof obterNomeCompletoProfessor === "function" ? obterNomeCompletoProfessor(l.professor) : l.professor)] || null; });
@@ -284,6 +284,7 @@ function gt_render() {
           <span class="rad-nota">Motivo mais comum: ${gt_esc(x.motivo || "—")}</span> <button type="button" class="btn-secundario" data-encaixar="${x.b.id}">Procurar lugar</button></li>`).join("")}</ul>` : ""}
       ${cedidos.length ? `<details class="dg-opcionais"><summary>PRD/PGD que cederam (${cedidos.length}): não houve outro jeito</summary><ul>${cedidos.map(c => `<li>${gt_esc(c.prof)}: ${c.tipo} de ${nomeDia[c.dia]} com aula — ${c.blocos.map(b => `${gt_esc(b.discs[0])} (${gt_esc(b.turmas.join(" + "))}, ${nomeTurno[R.S.colocado[b.id].turno]}, ${b.k} aula${b.k > 1 ? "s" : ""})`).join("; ")}</li>`).join("")}</ul></details>` : ""}
       ${sitPrd.pgdBronze.length ? `<details class="dg-opcionais"><summary>PGD em 2 turnos livres (${sitPrd.pgdBronze.length}): o dia todo não foi possível</summary><ul>${sitPrd.pgdBronze.map(x => `<li>${gt_esc(x.prof)}: ${nomeDia[x.dia]}, aula só ${x.turno === "M" ? "de manhã" : x.turno === "T" ? "à tarde" : "à noite"}</li>`).join("")}</ul></details>` : ""}
+      ${sitPrd.terceiro.length ? `<details class="dg-opcionais" open><summary>PRD em um 3º dia escolhido pelo SAGA (${sitPrd.terceiro.length}): apresentar ao professor</summary><p class="rad-nota">A 1ª e a 2ª opção não couberam; este é o dia inteiro livre que deixa as aulas mais bem encaixadas.</p><ul>${sitPrd.terceiro.map(x => { const d = GERM.prdDias(R.E.profs[x.prof]); return `<li>${gt_esc(x.prof)}: PRD na <strong>${nomeDia[x.dia]}</strong> (pediu ${nomeDia[d.p1] || "—"}${d.p2 ? ` e ${nomeDia[d.p2]}` : ""})</li>`; }).join("")}</ul></details>` : ""}
       ${sitPrd.segunda.length ? `<details class="dg-opcionais"><summary>PRD na 2ª opção (${sitPrd.segunda.length})</summary><ul>${sitPrd.segunda.map(x => `<li>${gt_esc(x.prof)}: PRD na ${nomeDia[x.dia]}</li>`).join("")}</ul></details>` : ""}
       ${diasUm.length ? `<details class="dg-opcionais"><summary>Professor com 1 aula só no dia (${diasUm.length}): não houve outro jeito</summary><ul>${diasUm.map(d => `<li>${gt_esc(d.prof)}: ${nomeDia[d.dia]}</li>`).join("")}</ul></details>` : ""}
       <h3 class="etp-sub">Horário gerado</h3>
@@ -321,7 +322,8 @@ function gt_dialogoMover(id, botao) {
     if (!b) return;
     const atual = R.S.colocado[b.id];
     if (atual) GERM.retirar(R.E, R.S, b);
-    const cands = GERM.candidatos(R.E, R.S, b).slice(0, 25);
+    // o lugar onde a aula já está não entra na lista
+    const cands = GERM.candidatos(R.E, R.S, b).filter(c => !atual || c.p.dia !== atual.dia || c.p.slots[0].ini !== atual.slots[0].ini).slice(0, 25);
     const motivo = cands.length ? "" : GERM.porQue(R.E, R.S, b);
     if (atual) GERM.colocar(R.E, R.S, b, atual);
     let dlg = document.getElementById("dialogoGtMover");
