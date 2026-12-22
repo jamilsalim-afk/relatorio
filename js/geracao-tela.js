@@ -68,7 +68,7 @@ async function gt_montarEntrada() {
 
     // linhas da designação (aulas por semana pela regra GERAR_DIVISOR_CH)
     const linhas = desig.filter(d => turmas[d.turma] && desig_valeNoPeriodo(d, GT.periodo)).map(d => {
-        const div = ger_regraNum("GERAR_DIVISOR_CH", turmas[d.turma].mod);
+        const div = gt_regraNum("GERAR_DIVISOR_CH", turmas[d.turma].mod);
         return { ...d, aulas: div ? Math.round(d.ch / div) : 0 };
     }).filter(l => l.aulas > 0);
     if (linhas.some(l => !l.aulas)) avisos.push("Falta a regra GERAR_DIVISOR_CH na aba REGRAS.");
@@ -87,8 +87,8 @@ async function gt_montarEntrada() {
     (amb || []).slice(1).forEach(l => { const k = String(l[0] || "").trim().toUpperCase(); if (k) ambientes[k] = { exclusivo: gt_n(l[3]) !== "NAO", turno: { MANHA: "M", TARDE: "T", NOITE: "N" }[gt_n(l[4])] || "" }; });
 
     // regras
-    const num = (n, mod) => ger_regraNum(n, mod);
-    const hm = n => { const v = ger_regra(n); return v == null ? null : (gt_hm(v) ?? (+v * 60 || null)); };
+    const num = (n, mod) => gt_regraNum(n, mod);
+    const hm = n => { const v = gt_regra(n); return v == null ? null : (gt_hm(v) ?? (+v * 60 || null)); };
     const evitar = [], anp = [];
     ((REGRAS.GERAR_EVITAR) || []).forEach(x => String(x.valor).split(/[;,]/).map(s => s.trim().toUpperCase()).filter(Boolean).forEach(ch => evitar.push({ mod: x.mod, chave: ch })));
     ((REGRAS.GERAR_ANP) || []).forEach(x => {
@@ -97,7 +97,7 @@ async function gt_montarEntrada() {
     });
     const regras = { maxAulasDia: num("GERAR_PROF_MAX_AULAS_DIA"), jornadaMin: hm("GERAR_PROF_JORNADA_MAX"), interMin: hm("GERAR_PROF_INTERJORNADA"),
         maxTurnos: num("GERAR_PROF_MAX_TURNOS"), turmaMaxDia: num("GERAR_TURMA_MAX_AULAS_DIA"), discMaxDia: num("GERAR_DISCIPLINA_MAX_DIA"),
-        agrupar2: ger_regra("GERAR_AGRUPAR_2") || "", agrupar4: ger_regra("GERAR_AGRUPAR_4") || "", evitar, anp,
+        agrupar2: gt_regra("GERAR_AGRUPAR_2") || "", agrupar4: gt_regra("GERAR_AGRUPAR_4") || "", evitar, anp,
         // nº 289: dias sem PRD do período (formulário do período, painel de demandas)
         semPrd: String(((dem && dem.periodos) || []).find(x => x.periodo === GT.periodo)?.semPrd || "").split(/[;, ]+/).filter(Boolean) };
 
@@ -145,6 +145,18 @@ function gt_manuaisComoFixas() {
     const R = GT.R; if (!R) return [];
     return (R.todos || R.blocos).filter(b => b.manual && R.S.colocado[b.id]).map(b => { const p = R.S.colocado[b.id];
         return { prof: b.prof, dia: p.dia, h: p.slots[0].h, k: b.k, anp: !!b.anp, forcar: true, dkeys: b.dkeys.slice() }; });
+}
+
+// nº 311: regra numérica sem depender de outro arquivo (se geracao-conferencia.js
+// não carregar, o gerador continua funcionando)
+function gt_regra(nome, mod) {
+    if (typeof ger_regra === "function") return ger_regra(nome, mod);
+    const v = typeof rg_lista === "function" ? rg_lista(nome, mod || "TODAS") : [];
+    return v.length ? v[v.length - 1] : null;
+}
+function gt_regraNum(nome, mod) {
+    const n = parseFloat(String(gt_regra(nome, mod) ?? "").replace(",", "."));
+    return isNaN(n) ? null : n;
 }
 
 /* ---------- tela ---------- */
