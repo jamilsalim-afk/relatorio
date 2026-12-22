@@ -174,7 +174,8 @@ async function gerarTelaGerador() {
         <label class="campo" for="gtPer"><span class="campo-rotulo">Período</span><select id="gtPer">${pers.map(p => `<option${p === GT.periodo ? " selected" : ""}>${p}</option>`).join("")}</select></label>
         <label class="campo" for="gtModo"><span class="campo-rotulo">Modo</span><select id="gtModo">
           <option value="DO_ZERO"${GT.modo === "DO_ZERO" ? " selected" : ""}>Gerar do zero</option>
-          <option value="AJUSTE"${GT.modo === "AJUSTE" ? " selected" : ""}>Ajustar a versão escolhida abaixo (mexe o mínimo)</option></select></label>
+          <option value="AJUSTE"${GT.modo === "AJUSTE" ? " selected" : ""}>Ajustar a versão escolhida abaixo (mexe o mínimo)</option>
+          <option value="IDEAL"${GT.modo === "IDEAL" ? " selected" : ""}>Horário ideal: encaixar todos (pedidos dos professores podem ceder)</option></select></label>
         <label class="campo" for="gtTent"><span class="campo-rotulo">Tentativas</span><select id="gtTent">${[10, 30, 60, 120].map(n => `<option${n === GT.tentativas ? " selected" : ""}>${n}</option>`).join("")}</select></label>
         <button type="button" class="btn-pdf" id="gtGerar">Gerar</button>
       </div>
@@ -217,12 +218,12 @@ async function gt_gerar() {
         const manuais = gt_manuaisComoFixas();
         if (manuais.length) fixas = manuais.concat(fixas.filter(f => !f.forcar));
         const t0 = Date.now();
-        GT.R = await GERM.gerarAsync(E, { tentativas: GT.tentativas, fixas, aoProgredir: (i, n, m) => { st.textContent = `Tentativa ${i} de ${n}… melhor até agora: ${m.naoCoube.reduce((s, b) => s + b.k, 0)} aula(s) sem lugar.`; } });
+        GT.R = await GERM.gerarAsync(E, { tentativas: GT.tentativas, fixas, ideal: GT.modo === "IDEAL", aoProgredir: (i, n, m) => { st.textContent = `Tentativa ${i} de ${n}… melhor até agora: ${m.naoCoube.reduce((s, b) => s + b.k, 0)} aula(s) sem lugar.`; } });
         (GT.R.juncoesDesfeitas || []).forEach(j => avisos.push(`Junção ${j}: as turmas não têm turno em comum; as aulas foram montadas separadas.`));
         // v27.7 (nº 272): aula fixa (aba SUGESTOES com disciplina) que não pôde ficar no horário pedido
         const nd = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };
         (GT.R.fixasFora || []).forEach(x => avisos.push(`Aula fixa fora do pedido: ${x.b.prof}, ${x.b.discs[0]} (${x.b.turmas.join(" + ")}), ${nd[x.b.fixDia] || x.b.fixDia} às ${String(Math.floor(x.b.fixIni / 60)).padStart(2, "0")}:${String(x.b.fixIni % 60).padStart(2, "0")} — ${x.motivo}. O gerador procurou outro lugar.`));
-        GT.R.avisos = avisos; GT.R.versaoBase = versao; GT.R.segundos = ((Date.now() - t0) / 1000).toFixed(1);
+        GT.R.avisos = avisos; GT.R.versaoBase = versao; GT.R.ideal = GT.modo === "IDEAL"; GT.R.segundos = ((Date.now() - t0) / 1000).toFixed(1);
         const turmas = Object.keys(E.turmas).sort((a, b) => a.localeCompare(b, "pt-BR"));
         if (!turmas.includes(GT.item)) GT.item = turmas[0] || "";
         GT.visao = "turma";
@@ -353,6 +354,13 @@ function gt_render() {
           return `<li><strong>${gt_esc(b.discs[0])}</strong> — ${gt_esc(b.turmas.join(" + "))} — ${gt_esc(b.prof)}: ${GT_DIAS_NOME[p.dia]} ${gt_esc(p.slots[0].h.split(" - ")[0])}. <span class="rad-nota">Regra que não foi seguida: ${gt_esc(b.manual)}</span></li>`; }).join("")}</ul></details>`; })()}
       ${cedidos.length ? `<details class="dg-opcionais"><summary>PRD/PGD que cederam (${cedidos.length}): não houve outro jeito</summary><ul>${cedidos.map(c => `<li>${gt_esc(c.prof)}: ${c.tipo} de ${nomeDia[c.dia]} com aula — ${c.blocos.map(b => `${gt_esc(b.discs[0])} (${gt_esc(b.turmas.join(" + "))}, ${nomeTurno[R.S.colocado[b.id].turno]}, ${b.k} aula${b.k > 1 ? "s" : ""})`).join("; ")}</li>`).join("")}</ul></details>` : ""}
       ${sitPrd.pgdBronze.length ? `<details class="dg-opcionais"><summary>PGD em 2 turnos livres (${sitPrd.pgdBronze.length}): o dia todo não foi possível</summary><ul>${sitPrd.pgdBronze.map(x => `<li>${gt_esc(x.prof)}: ${nomeDia[x.dia]}, aula só ${x.turno === "M" ? "de manhã" : x.turno === "T" ? "à tarde" : "à noite"}</li>`).join("")}</ul></details>` : ""}
+      ${GT.modo === "IDEAL" || R.ideal ? (() => { const rel = GERM.relatorioIdeal(R.E, R.S, R.todos || R.blocos); GT.relIdeal = rel;
+        const total = rel.reduce((a, x) => a + x.itens.length, 0);
+        return `<details class="dg-opcionais" open><summary>Horário ideal: o que ele pede de cada professor (${rel.length} professor(es), ${total} aula(s) fora do pedido)</summary>
+        <p class="rad-nota">Neste modo, só não cedem: choque, turno da turma, portaria, jornada e descanso, PRD fixa, ANP no dia da regra, máximo de aulas por dia e disciplina sem divisão. Abaixo, cada aula que não atende a um pedido do professor, para apresentar e negociar.</p>
+        <p><button type="button" class="btn-secundario" id="gtIdealCsv">Baixar (CSV)</button></p>
+        ${rel.length ? `<ul class="gt-livre-lista">${rel.map(x => `<li><strong>${gt_esc(x.prof)}</strong> (${x.itens.length}): ${x.itens.map(i => `${GT_DIAS_NOME[i.dia]} ${gt_esc(i.h.split(" - ")[0])} — ${gt_esc(i.b.discs[0])} (${gt_esc(i.b.turmas.join(" + "))}): <em>${gt_esc(i.motivo)}</em>`).join("; ")}</li>`).join("")}</ul>` : `<p>Todos os pedidos foram atendidos.</p>`}
+        </details>`; })() : ""}
       ${(() => { const pa = GERM.parecerPrd(R.E, R.S); GT.parecer = pa; if (!pa.length) return "";
         const nd = d => nomeDia[d] || "—";
         return `<details class="dg-opcionais"><summary>Parecer do PRD por professor (${pa.length}): para apresentar aos professores</summary>
@@ -389,6 +397,14 @@ function gt_render() {
     $("#gtVisao").onchange = e => { GT.visao = e.target.value; GT.item = ""; gt_render(); };
     $("#gtItem").onchange = e => { GT.item = e.target.value; gt_render(); };
     alvo.querySelectorAll("[data-bloco]").forEach(b => b.onclick = () => gt_dialogoMover(+b.dataset.bloco, b));
+    const icsv = alvo.querySelector("#gtIdealCsv");
+    if (icsv) icsv.onclick = () => {
+        const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const linhas = [["Professor", "Dia", "Horário", "Disciplina", "Turma", "Pedido não atendido"],
+            ...(GT.relIdeal || []).flatMap(x => x.itens.map(i => [x.prof, GT_DIAS_NOME[i.dia], i.h, i.b.discs[0], i.b.turmas.join(" + "), i.motivo]))];
+        const blob = new Blob(["\ufeff" + linhas.map(l => l.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Horario ideal - pedidos ${String(GT.periodo).replace("/", "-")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
     const bcsv = alvo.querySelector("#gtParecerCsv");
     if (bcsv) bcsv.onclick = () => {
         const nd = { SEG: "segunda", TER: "terça", QUA: "quarta", QUI: "quinta", SEX: "sexta" };

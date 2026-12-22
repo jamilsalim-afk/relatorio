@@ -299,13 +299,16 @@
         const ocP = oc.filter(x => !x.anp);
         // nº 282/283/303 (ouro): TODO professor fica com um dia inteiro livre para a PRD —
         // com ou sem formulário (sem pedido, o SAGA escolhe o dia), fora o PGD e os dias sem PRD
-        if (!E._fixando && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
-        if (dem && !b.anp) {
+        // nº 314 (item BA): no "horário ideal" as preferências do professor viram pontos (não barram);
+        // continuam valendo: choque, turno da turma, portaria, jornada/descanso, PRD fixa, ANP, máximo de aulas
+        const ideal = !!E._ideal;
+        if (!ideal && !E._fixando && !oc.length && !diaLivreSobra(E, S, pr, dia)) return "professor ficaria sem dia de PRD";
+        if (dem && !b.anp && !ideal) {
             const dv = (dem.disp || {})[`${dia}-${p.turno}`];
             if (dv && dv.v === "Não posso") return "professor marcou \"Não posso\"";
         }
         if (dem) {
-            const pt = b.anp ? [] : (dem.pontas || []);
+            const pt = b.anp || ideal ? [] : (dem.pontas || []);
             if (p.primeiro && pt.includes(`${dia}-${p.turno}-INI`)) return "professor não pode a 1ª aula";
             if (p.ultimo && pt.includes(`${dia}-${p.turno}-FIM`)) return "professor não pode a última aula";
             // PRD/PGD da 1ª escolha: regra de ouro (só cede no passo final, com aviso)
@@ -323,7 +326,8 @@
             if (pdx.p1 && !E._fixando) {
                 // nº 285: PRD com prioridade máxima (marcado pelo DAPE): a 1ª opção nunca cede
                 if (dem.prdPrioridade === "MAXIMA" && dia === pdx.p1) return "dia de PRD do professor (prioridade máxima)";
-                if (!subst) {
+                if (ideal) { /* PRD (não fixa) vira preferência forte nos pontos */ }
+                else if (!subst) {
                     // efetivo: 1ª opção livre; no último recurso, a 1ª só cede se a 2ª ficar inteira livre
                     if (dia === pdx.p1 && (!E._relax || !pdx.p2 || oc0(S, pr, pdx.p2))) return "dia de PRD do professor";
                     if (dia === pdx.p2 && oc0(S, pr, pdx.p1)) return "dia de PRD do professor (2ª opção)";
@@ -333,13 +337,13 @@
             // (1ª opção, 2ª opção ou um 3º dia escolhido pelo SAGA), fora o dia do PGD
 
             // PGD, regra de bronze: no dia do PGD, aula em 1 turno só (sobram 2 turnos livres)
-            if (!E._relax && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
+            if (!E._relax && !ideal && prdDias(dem).g === dia && oc.some(x => x.turno !== p.turno)) return "PGD precisa de 2 turnos livres";
         }
         // horário a evitar (ex.: sexta à noite do Superior): sem bloco de 3 e no máximo 2 aulas do professor
         // ANP (nº 289): vai para o dia/turno da regra GERAR_ANP (ex.: sexta à noite); só sai no último recurso
         // nº 304: regra firme, nem no último recurso — ANP nunca sai do dia da regra (se não couber, vai para "não coube")
         if (b.anp) { const pf = E.anpPref(b.turmas[0]); if (pf.length && !pf.includes(`${dia}-${p.turno}`)) return "ANP fora do dia definido na regra"; }
-        if (!b.anp && E.evitar(b.turmas[0]).includes(`${dia}-${p.turno}`)) {
+        if (!b.anp && !E._ideal && E.evitar(b.turmas[0]).includes(`${dia}-${p.turno}`)) {
             if (b.k >= 3) return "bloco de 3 no horário a evitar";
             const ja = oc.filter(x => x.turno === p.turno && !x.anp).length;
             if (ja + b.k > (R.evitarMaxProf || 2)) return "professor já tem 2 aulas no horário a evitar";
@@ -385,6 +389,13 @@
         const n = b.k;
         if (dem) {
             if (prdOuro(dem).has(dia)) s += (ehSubstituto(dem, b.prof) ? 40 : 400) * n;   // substituto: PRD em segundo plano
+            if (E._ideal) {   // nº 314: horário ideal — quebrar um pedido custa caro, mas não barra
+                const dvi = (dem.disp || {})[`${dia}-${p.turno}`];
+                if (dvi && dvi.v === "Não posso") s += 300 * n;
+                const pdi = prdDias(dem);
+                if (pdi.p2 && dia === pdi.p2) s += 150 * n;
+                if (pdi.g === dia) s += 120 * n;
+            }
             const pd = prdDias(dem);
             // PGD, regra de prata: o dia todo livre (preferência forte); o 1º turno usado custa caro
             if (pd.g === dia) s += (oc0(S, b.prof, dia) ? 20 : 250) + 20 * n;
@@ -512,6 +523,22 @@
             });
             if (!mudou) return;
         }
+    }
+
+    // nº 314 (item BA): o que o horário (ideal) pede de cada professor — pedido não atendido por aula
+    function relatorioIdeal(E, S, blocos) {
+        const por = {};
+        const salvo = { ideal: E._ideal, relax: E._relax }; E._ideal = false; E._relax = false;
+        try {
+            blocos.forEach(b => {
+                const p = S.colocado[b.id]; if (!p || b.fixo) return;
+                retirar(E, S, b);
+                const m = motivoBloqueio(E, S, b, p);
+                colocar(E, S, b, p);
+                if (m) (por[b.prof] = por[b.prof] || []).push({ b, dia: p.dia, h: p.slots[0].h, motivo: m });
+            });
+        } finally { E._ideal = salvo.ideal; E._relax = salvo.relax; }
+        return Object.entries(por).map(([prof, itens]) => ({ prof, itens })).sort((a, c) => c.itens.length - a.itens.length || a.prof.localeCompare(c.prof, "pt-BR"));
     }
 
     // nº 301: sexta à noite sem aula vaga: se ficou horário livre na 1ª preferência da ANP
@@ -729,7 +756,7 @@
 
     function gerar(entrada, opcoes = {}) {
         const E = prepararEntrada(entrada);
-        E._soFixas = !!opcoes.soFixas;
+        E._soFixas = !!opcoes.soFixas; E._ideal = !!opcoes.ideal;
         const blocos = prepararBlocos(E);
         const tentativas = opcoes.tentativas || 12;
         const rnd = sorteio(opcoes.semente || 20270217);
@@ -746,7 +773,7 @@
     // versão assíncrona: devolve o controle à tela entre as tentativas
     async function gerarAsync(entrada, opcoes = {}) {
         const E = prepararEntrada(entrada);
-        E._soFixas = !!opcoes.soFixas;
+        E._soFixas = !!opcoes.soFixas; E._ideal = !!opcoes.ideal;
         const blocos = prepararBlocos(E);
         const tentativas = opcoes.tentativas || 12;
         const rnd = sorteio(opcoes.semente || 20270217);
@@ -810,7 +837,7 @@
         return out;
     }
 
-    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, parecerPrd, diasUmaAula, posicoesTodas, choqueEm, explicar };
+    const API = { DIAS, norm, faixa, minutos, gerar, gerarAsync, resumo, linhasMatriz, candidatos, motivoBloqueio, colocar, retirar, porQue, pontos, posicoes, prepararBlocos, dividir, prdOuro, prdDias, situacaoPrd, parecerPrd, diasUmaAula, posicoesTodas, choqueEm, explicar, relatorioIdeal };
     if (typeof module !== "undefined" && module.exports) module.exports = API;
     else raiz.GERM = API;
 })(typeof window !== "undefined" ? window : globalThis);
