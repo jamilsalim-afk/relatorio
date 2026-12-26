@@ -3289,3 +3289,15 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 .gt-livre-lista{ list-style:none; padding:0; margin:0; display:grid; gap:10px; max-height:60vh; overflow:auto; }
 .gt-livre-lista li{ border:1px solid var(--border); border-radius:10px; padding:8px 10px; }
 [data-theme="dark"] .dg-resumo .btn-secundario{ color:#e8f1ec !important; background:#1d2a24 !important; border-color:#7fa392 !important; }
+
+/* nº 316: Turmas no celular — botão PDF pequeno, na mesma linha da Semana (como em Horários) */
+@media (max-width: 768px){
+  #turmas .controls-card{ display: flex !important; flex-wrap: wrap; gap: 10px; }
+  #turmas .controls-card > *{ width: auto !important; margin: 0; }
+  #turmas .controls-card > label[for="selectTurma"]{ flex: 1 1 100%; order: 1; }
+  #turmas .controls-card > label[for="selectSemanaTurma"]{ flex: 1 1 0; min-width: 0; order: 2; }
+  #turmas .controls-card > .btn-pdf{ flex: 0 0 auto; order: 3; align-self: flex-end; padding: 0 16px; }
+  #turmas .controls-card > .btn-compartilhar{ flex: 1 1 100%; order: 4; }
+  #turmas .btn-pdf .btn-pdf-texto{ display: none; }
+  #turmas .btn-pdf .btn-pdf-curto{ display: inline; }
+}
