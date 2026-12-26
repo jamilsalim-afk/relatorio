@@ -3315,3 +3315,12 @@ td.aj-sem-quebra.aj-hifen{ hyphens: auto; -webkit-hyphens: auto; overflow-wrap: 
 
 /* nº 319: Informações — feriados e eventos por mês */
 .inf-mes-campo{ max-width: 320px; margin: 0 0 12px; }
+
+/* nº 321 — Turmas: "Link e QR Code" com a mesma altura do botão PDF e da Semana */
+#turmas .controls-card > .btn-compartilhar{ min-height: 46px; border-radius: 10px; align-self: flex-end; }
+
+/* nº 322 — etapa 5 (levar para as semanas) */
+.gs-opcoes{ border:0; padding:0; margin:0 0 8px; align-items:center; }
+.gs-opcoes legend{ margin-bottom:6px; }
+.gs-lista{ margin:6px 0 12px; padding-left:20px; font-size:.875rem; }
+#gsDe, #gsAte{ min-height:46px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font:inherit; background:var(--surface); color:var(--text); width:100%; max-width:220px; }

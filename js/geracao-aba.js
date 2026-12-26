@@ -14,7 +14,9 @@
         demandas:   { gerar: () => window.gerarTelaDemandas?.(),    pdf: () => window.exportarDemandasPDF?.() },
         turmasDape: { gerar: () => window.gerarTelaTurmasDape?.(),  pdf: () => window.exportarTurmaPDF?.() },
         geracao:    { gerar: () => window.gerarTelaConferencia?.(), pdf: () => window.exportarConferenciaPDF?.() },
-        gerador:    { gerar: () => window.gerarTelaGerador?.(),     pdf: () => window.exportarGeradorPDF?.() }
+        gerador:    { gerar: () => window.gerarTelaGerador?.(),     pdf: () => window.exportarGeradorPDF?.() },
+        // nº 322 (item AR, Fase 3): matriz → abas semanais, com recuperação e exame
+        semanas:    { gerar: () => window.gerarTelaSemanas?.(),     pdf: () => window.gs_csvRecex?.() }
     };
     let marcador = null;   // lugar original da caixa em Relatórios
     let pendente = null;

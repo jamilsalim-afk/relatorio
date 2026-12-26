@@ -134,6 +134,8 @@ function doPost(e) {
       demandaImportar: demandaImportar_,
       // v27 (item AQ): grava a matriz aprovada pelo DAPE na planilha MATRIZ (com versão e data de vigência)
       matrizSalvar: matrizSalvar_,
+      // nº 322 (item AR, Fase 3): leva a matriz (e a recuperação/exame) para as abas semanais
+      horarioExportar: horarioExportar_,
       parecerDestinatarios: parecerDestinatarios_,
       parecerEnviar: parecerEnviar_,
       // v26
@@ -1852,3 +1854,87 @@ function avisoCiente_(p, u) {
   } finally { lock.releaseLock(); }
   return { ok: true };
 }
+
+/* =====================================================
+   nº 322 (item AR, Fase 3): EXPORTAR PARA AS SEMANAS
+   Recebe UMA semana já montada pelo SAGA (js/geracao-exportar.js):
+     { ano, mod (INTEGRADO|SUPERIOR), versao, aba ("SEM 01.02.27"), titulo,
+       valores [[...]] (linhas da semana, a partir da linha 3), escrever [[bool]] }
+   • nunca escreve em data que já passou;
+   • célula diferente do _ESPELHO (o que o SAGA escreveu da última vez)
+     e não vazia = editada à mão: fica como está e volta na lista "mantidas";
+   • aba que faltar é criada a partir da MODELO e entra na fórmula da GERAL.
+   ===================================================== */
+function horarioExportar_(p, u) {
+  if (!ehDape_(u)) return { ok: false, erro: "Só o DAPE exporta a matriz." };
+  const ano = String(p.ano || "").trim(), mod = String(p.mod || "").toUpperCase();
+  const aba = String(p.aba || "").trim();
+  if (!/^\d{4}$/.test(ano) || !/^(INTEGRADO|SUPERIOR)$/.test(mod) || !/^SEM \d{2}\.\d{2}\.\d{2}$/.test(aba)) return { ok: false, erro: "Dados da exportação incompletos." };
+  const V = p.valores || [], W = p.escrever || [];
+  if (!V.length || V.length > 400 || !V[0] || V[0].length > 80 || W.length !== V.length) return { ok: false, erro: "Semana em formato inesperado." };
+  const R = V.length, C = V[0].length;
+  const e = mestra_().find(x => x.chave === mod && x.ano === ano);
+  if (!e || !e.id) return { ok: false, erro: `A planilha mestra não tem a linha ${mod} ${ano}.` };
+  const ss = SpreadsheetApp.openById(e.id);
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  let escritas = 0; const mantidas = [];
+  try {
+    let sh = ss.getSheetByName(aba), criada = false;
+    if (!sh) {
+      const modelo = ss.getSheetByName("MODELO");
+      if (!modelo) return { ok: false, erro: "A planilha de horário não tem a aba MODELO." };
+      sh = modelo.copyTo(ss).setName(aba); criada = true;
+      sh.getRange(1, 1).setValue(texto_(p.titulo || aba, 120));
+      sh.getRange(3, 1, R, 2).setValues(V.map(l => [l[0], l[1]]));
+      // posição: em ordem de data, antes da MODELO
+      const data = n => { const m = n.match(/(\d{2})\.(\d{2})\.(\d{2})/); return m ? +("20" + m[3] + m[2] + m[1]) : 0; };
+      const semanas = ss.getSheets().filter(x => /^SEM \d{2}\.\d{2}\.\d{2}$/.test(x.getName())).sort((a, b) => data(a.getName()) - data(b.getName()));
+      const antes = semanas.filter(x => data(x.getName()) < data(aba));
+      ss.setActiveSheet(sh); ss.moveActiveSheet(antes.length ? antes[antes.length - 1].getIndex() + 1 : 3);
+      // GERAL junta todas as semanas
+      const ult = colunaLetra_(C - 1);
+      const geral = ss.getSheetByName("GERAL");
+      if (geral) {
+        const precisa = 1 + semanas.length * R;
+        if (geral.getMaxRows() < precisa + 10) geral.insertRowsAfter(geral.getMaxRows(), precisa + 10 - geral.getMaxRows());
+        geral.getRange(2, 1).setFormula("={" + semanas.map(x => `'${x.getName()}'!A3:${ult}${2 + R}`).join(";") + "}");
+      }
+    }
+    const atual = sh.getRange(3, 1, R, C).getDisplayValues();
+    // espelho: bloco que começa na linha com o nome da aba
+    const es = ss.getSheetByName("_ESPELHO") || ss.insertSheet("_ESPELHO").hideSheet();
+    let ini = 0;
+    const achou = es.getLastRow() ? es.getRange(1, 1, es.getLastRow(), 1).createTextFinder(aba).matchEntireCell(true).findNext() : null;
+    if (achou) ini = achou.getRow() + 1;
+    else { const r0 = es.getLastRow() + 1; es.getRange(r0, 1).setValue(aba); ini = r0 + 1; }
+    if (es.getMaxRows() < ini + R) es.insertRowsAfter(es.getMaxRows(), ini + R - es.getMaxRows());
+    if (es.getMaxColumns() < C) es.insertColumnsAfter(es.getMaxColumns(), C - es.getMaxColumns());
+    const esp = es.getRange(ini, 1, R, C).getDisplayValues();
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const novo = atual.map(l => l.slice()), espNovo = esp.map(l => l.slice());
+    let dia = "", dataDia = null;
+    for (let r = 0; r < R; r++) {
+      if (V[r][0]) { dia = String(V[r][0]); dataDia = dataBr_(dia); }
+      espNovo[r][0] = V[r][0]; espNovo[r][1] = V[r][1];
+      for (let c = 2; c < C; c++) {
+        if (!W[r] || !W[r][c]) continue;
+        if (!dataDia || dataDia < hoje) continue;                  // nunca data passada
+        const n = String(V[r][c] == null ? "" : V[r][c]).slice(0, 200);
+        const a = String(atual[r][c] || "").trim(), ev = String(esp[r][c] || "").trim();
+        if (a === n) { espNovo[r][c] = n; continue; }
+        if (a !== "" && a !== ev) { mantidas.push({ dia, horario: V[r][1], coluna: c, atual: a, novo: n }); continue; }
+        novo[r][c] = n; espNovo[r][c] = n; escritas++;
+      }
+    }
+    if (escritas) sh.getRange(3, 3, R, C - 2).setValues(novo.map(l => l.slice(2)));
+    es.getRange(ini, 1, R, C).setValues(espNovo);
+    try {
+      const log = abaDaMestra_("EXPORTACOES", ano);
+      log.appendRow([new Date(), texto_(p.versao || "", 20), mod, aba, "", "", `${escritas} escrita(s); ${mantidas.length} mantida(s)${criada ? "; aba criada" : ""}`, u.nome]);
+    } catch (err) {}
+  } finally { lock.releaseLock(); }
+  if (escritas) registrarLog_(u.siape, u.nome, "HORARIO EXPORTADO", `${mod} ${aba}: ${escritas} célula(s)${mantidas.length ? `, ${mantidas.length} mantida(s)` : ""}`);
+  return { ok: true, escritas, mantidas };
+}
+function colunaLetra_(n) { let s = ""; n++; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+

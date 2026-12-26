@@ -264,7 +264,9 @@ function ch_prof(nome) {
 }
 
 function ch_chave(disc, prof, turma) {
-    return [normalizarTexto(disc), ch_prof(prof), normalizarTexto(turma)].join("|");
+    // nº 322: "Disciplina_Lab 4" e "Disciplina_ANP" (células exportadas da matriz) = a disciplina da designação
+    const d = String(disc || "").replace(/_(LAB\s*\d*|LABINF\s*\d*|ANP|QUADRA)\b.*$/i, "");
+    return [normalizarTexto(d), ch_prof(prof), normalizarTexto(turma)].join("|");
 }
 
 // "07:30 - 08:20" → minutos, para ordenar as aulas do dia
