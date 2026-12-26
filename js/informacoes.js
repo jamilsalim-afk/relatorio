@@ -77,6 +77,7 @@ function inf_feriadosEventosDoAno() {
     return [...fer, ...eve].sort((a, b) => a.dt - b.dt || a.tipo.localeCompare(b.tipo));
 }
 
+var INF_MES = { ano: "", mes: "" };
 function inf_listaDoAnoHTML() {
     const itens = inf_feriadosEventosDoAno();
     if (!itens.length) return `<p class="inf-vazio">Nenhum feriado ou evento cadastrado para ${inf_esc(inf_ano())}.</p>`;
@@ -85,7 +86,21 @@ function inf_listaDoAnoHTML() {
     const porMes = {};
     itens.forEach(x => { (porMes[x.dt.getMonth()] = porMes[x.dt.getMonth()] || []).push(x); });
     const classeMod = m => m === "Integrado" ? "inf-m-int" : (m === "Superior" ? "inf-m-sup" : "inf-m-ambos");
-    return Object.keys(porMes).sort((a, b) => a - b).map(m => `
+    // nº 319: mostra só um mês (o atual; se não tiver nada, o próximo com feriado/evento) e
+    // os outros pela lista "Mês" — ou "Todos os meses"
+    const meses = Object.keys(porMes).map(Number).sort((a, b) => a - b);
+    if (INF_MES.ano !== inf_ano() || (INF_MES.mes !== "TODOS" && !meses.includes(+INF_MES.mes))) {
+        const atual = String(hoje.getFullYear()) === inf_ano() ? hoje.getMonth() : (String(hoje.getFullYear()) < inf_ano() ? -1 : 12);
+        INF_MES.ano = inf_ano();
+        INF_MES.mes = String(meses.find(m => m >= atual) ?? meses[meses.length - 1]);
+    }
+    const sel = `<label class="campo inf-mes-campo" for="infMes"><span class="campo-rotulo">Mês</span>
+        <select id="infMes" onchange="INF_MES.mes = this.value; document.querySelector('.inf-meses').innerHTML = inf_listaDoAnoHTML(); document.getElementById('infMes')?.focus()">
+          ${meses.map(m => `<option value="${m}"${String(m) === INF_MES.mes ? " selected" : ""}>${MESES[m]} (${porMes[m].length})</option>`).join("")}
+          <option value="TODOS"${INF_MES.mes === "TODOS" ? " selected" : ""}>Todos os meses (${itens.length})</option>
+        </select></label>`;
+    const mostrar = INF_MES.mes === "TODOS" ? meses : [+INF_MES.mes];
+    return sel + mostrar.map(m => `
         <div class="inf-mes">
           <h3>${MESES[m]}</h3>
           <ul class="inf-ano-lista">${porMes[m].map(x => {
@@ -153,7 +168,7 @@ function renderInformacoes() {
       </div>
       <div class="inf-cartao inf-ano">
         <h2 class="inf-titulo">Feriados e eventos de ${inf_esc(ano)}</h2>
-        <p class="inf-nota">Ano inteiro, com a modalidade de cada um. Os que já passaram aparecem em cinza.</p>
+        <p class="inf-nota">Escolha o mês na lista (ou "Todos os meses"). Os que já passaram aparecem em cinza.</p>
         <div class="inf-meses">${inf_listaDoAnoHTML()}</div>
       </div>
     </div>`;
